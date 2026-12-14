@@ -9,10 +9,10 @@ import typing
 from time import monotonic
 from types import TracebackType
 
+import aiomcache
 from aiomcache.exceptions import ClientException
 from aiomcache.pool import Connection, MemcachePool
 
-import aiomcache
 from traffik._hash import hash_32
 from traffik._locks import _GatedNamedLock, _NamedGateRegistry, get_token
 from traffik.backends.base import ThrottleBackend

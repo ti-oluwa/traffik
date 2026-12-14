@@ -101,18 +101,22 @@ def get_aioredis_backend(namespace: str, persistent: bool) -> ThrottleBackend:
     )
 
 
-def get_coredis_backend(namespace: str, persistent: bool) -> ThrottleBackend:
-    if SKIP_REDIS_TESTS:
-        raise SkipBackend("Skipping Redis backend tests as per environment setting.")
+if sys.version_info >= (3, 10):
 
-    from traffik.backends.redis.coredis import RedisBackend
+    def get_coredis_backend(namespace: str, persistent: bool) -> ThrottleBackend:
+        if SKIP_REDIS_TESTS:
+            raise SkipBackend(
+                "Skipping Redis backend tests as per environment setting."
+            )
 
-    return RedisBackend(
-        connection=REDIS_URL,
-        namespace=namespace,
-        persistent=persistent,
-        url_kwargs={"max_connections": 500},
-    )
+        from traffik.backends.redis.coredis import RedisBackend
+
+        return RedisBackend(
+            connection=REDIS_URL,
+            namespace=namespace,
+            persistent=persistent,
+            url_kwargs={"max_connections": 500},
+        )
 
 
 def get_aiomcache_backend(namespace: str, persistent: bool) -> ThrottleBackend:
@@ -221,7 +225,7 @@ class BackendGen(typing.Generic[HTTPConnectionT]):
             yield backend
 
 
-def _backend_gen(
+def backend_gen(
     namespace: str = "test", persistent: bool = False
 ) -> typing.Generator[ThrottleBackend[typing.Any, HTTPConnection], None, None]:
     for backend_factory in BACKEND_FACTORIES:
@@ -236,7 +240,7 @@ def _backend_gen(
 @pytest.fixture(scope="function")
 def backends() -> BackendGen[HTTPConnection]:
     """Provides a generator of throttle backends for testing"""
-    return BackendGen(_backend_gen)
+    return BackendGen(backend_gen)
 
 
 @pytest.fixture(scope="function")

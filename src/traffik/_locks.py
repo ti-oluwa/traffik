@@ -1546,7 +1546,7 @@ class AsyncLockAdapter:
         """Release the lock."""
         self._lock.release()
 
-    async def __aenter__(self) -> typing.Self:
+    async def __aenter__(self) -> Self:
         if not await self.acquire():
             raise LockAcquisitionError("Could not acquire lock.")
         return self

@@ -8,7 +8,6 @@ from tests.conftest import MEMCACHED_HOST, MEMCACHED_PORT, BackendGen
 from tests.utils import requires_memcached
 from traffik.backends.inmemory import InMemoryBackend
 from traffik.backends.memcached.aiomcache import MemcachedBackend as AioMcacheBackend
-from traffik.backends.memcached.emcache import MemcachedBackend as EmcacheBackend
 from traffik.backends.multiprocess import MultiProcessInMemoryBackend
 from traffik.exceptions import LockReleaseError
 
@@ -79,6 +78,10 @@ class TestAiomcacheLockTheftProtection:
 @requires_memcached
 class TestEmcacheLockTheftProtection:
     async def test_release_does_not_delete_a_reacquired_lock(self) -> None:
+        from traffik.backends.memcached.emcache import (
+            MemcachedBackend as EmcacheBackend,
+        )
+
         backend = EmcacheBackend(
             host=MEMCACHED_HOST,
             port=MEMCACHED_PORT,
@@ -115,6 +118,10 @@ class TestEmcacheLockTheftProtection:
             await client.delete(name_bytes)  # cleanup
 
     async def test_release_deletes_when_uncontended(self) -> None:
+        from traffik.backends.memcached.emcache import (
+            MemcachedBackend as EmcacheBackend,
+        )
+
         backend = EmcacheBackend(
             host=MEMCACHED_HOST,
             port=MEMCACHED_PORT,

@@ -172,7 +172,7 @@ class TestHTTPThrottleStat:
 
             throttle = HTTPThrottle(
                 f"test-stat-keys-{web_framework.name}",
-                rate="5/s",
+                rate="5/min",
                 identifier=custom_identifier,
                 strategy=FixedWindowStrategy(),
                 registry=ThrottleRegistry(),

@@ -428,13 +428,13 @@ class TestThrottleMiddlewareBasic:
     ) -> None:
         api_throttle = HTTPThrottle(
             uid=f"api-throttle-{web_framework.name}",
-            rate="2/s",
+            rate="2/min",
             identifier=default_client_identifier,
             registry=ThrottleRegistry(),
         )
         admin_throttle = HTTPThrottle(
             uid=f"admin-throttle-{web_framework.name}",
-            rate="1/s",
+            rate="1/min",
             identifier=default_client_identifier,
             registry=ThrottleRegistry(),
         )
@@ -1009,7 +1009,7 @@ class TestThrottleMiddlewareStreaming:
         """
         throttle = HTTPThrottle(
             uid=f"streaming-{web_framework.name}",
-            rate="2/s",
+            rate="2/min",
             identifier=default_client_identifier,
             registry=ThrottleRegistry(),
         )

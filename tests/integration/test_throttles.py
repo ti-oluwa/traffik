@@ -674,7 +674,7 @@ class TestHTTPThrottle:
     ) -> None:
         throttle = HTTPThrottle(
             f"test-throttle-app-lifespan-{web_framework.name}",
-            rate="2/s",
+            rate="2/min",
             identifier=default_client_identifier,
             registry=ThrottleRegistry(),
         )

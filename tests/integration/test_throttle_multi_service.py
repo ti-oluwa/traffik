@@ -298,7 +298,7 @@ class TestMultiServicePatterns:
             async with backend_a(close_on_exit=True), backend_b(close_on_exit=True):
                 throttle_a = HTTPThrottle(
                     uid="api_limit",  # Same UID, different namespaces
-                    rate="2/s",
+                    rate="2/min",
                     identifier=default_client_identifier,
                     backend=backend_a,
                     registry=ThrottleRegistry(),
@@ -314,7 +314,7 @@ class TestMultiServicePatterns:
 
                 throttle_b = HTTPThrottle(
                     uid="api_limit",  # Same UID, different namespaces
-                    rate="2/s",
+                    rate="2/min",
                     identifier=default_client_identifier,
                     backend=backend_b,
                     registry=ThrottleRegistry(),

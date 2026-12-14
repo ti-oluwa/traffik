@@ -31,6 +31,7 @@ from traffik.strategies.token_bucket import (
     TokenBucketStrategy,
     TokenBucketWithDebtStrategy,
 )
+from traffik.throttles.base import ThrottleStrategy
 
 pytestmark = pytest.mark.anyio
 
@@ -40,7 +41,7 @@ class TestTokenBucketClockJumpResilience:
         "strategy_cls", [TokenBucketStrategy, TokenBucketWithDebtStrategy]
     )
     async def test_backward_jump_does_not_cause_persistent_wait(
-        self, backend: InMemoryBackend, strategy_cls: type
+        self, backend: InMemoryBackend, strategy_cls: type[ThrottleStrategy]
     ) -> None:
         strategy = strategy_cls()
         rate = Rate.parse("10/s")
@@ -89,7 +90,7 @@ class TestLeakyBucketClockJumpResilience:
         "strategy_cls", [LeakyBucketStrategy, LeakyBucketWithQueueStrategy]
     )
     async def test_backward_jump_does_not_cause_persistent_throttling(
-        self, backend: InMemoryBackend, strategy_cls: type
+        self, backend: InMemoryBackend, strategy_cls: type[ThrottleStrategy]
     ) -> None:
         strategy = strategy_cls()
         rate = Rate.parse("10/s")

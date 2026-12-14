@@ -91,7 +91,7 @@ class TestMultiServicePatterns:
     async def test_multi_service_path_isolation(
         self, backends: BackendGen, web_framework: ASGIFramework
     ) -> None:
-        """Same UID but different paths get separate limits -- path is part of the key."""
+        """Same UID but different paths get separate limits as path is part of the key."""
         for backend in backends(persistent=False, namespace="path_isolation_test"):
             async with backend(close_on_exit=True):
                 shared_uid_config = {

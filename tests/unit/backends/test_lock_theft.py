@@ -1,4 +1,4 @@
-"""Regression tests for lock-theft protection."""
+"""Tests for lock-theft protection."""
 
 import asyncio
 
@@ -39,12 +39,11 @@ class TestAiomcacheLockTheftProtection:
             inner = lock._lock  # unwrap the `_GatedNamedLock` proxy
             name_bytes = inner._name_bytes
             client = inner._client
-            real_gets = client.gets
+            original_gets = client.gets
 
             async def gets_then_simulate_reacquisition(*args, **kwargs):
-                result = await real_gets(*args, **kwargs)
-                # Someone else's lock expiring and being re-acquired,
-                # happening right after our ownership read.
+                result = await original_gets(*args, **kwargs)
+                # Simulate lock expiring and being re-acquired, happening right after our ownership read.
                 await client.delete(name_bytes)
                 await client.add(
                     name_bytes, b"other-holder-token", exptime=INJECTED_KEY_TTL
@@ -55,16 +54,13 @@ class TestAiomcacheLockTheftProtection:
             try:
                 await lock.release()
             finally:
-                client.gets = real_gets
+                client.gets = original_gets
 
             current = await client.get(name_bytes)
             assert current == b"other-holder-token"
             await client.delete(name_bytes)  # cleanup
 
-    async def test_release_still_deletes_when_uncontended(self) -> None:
-        """Sanity check: the fix must not break the ordinary, uncontended
-        release path.
-        """
+    async def test_release_deletes_when_uncontended(self) -> None:
         backend = AioMcacheBackend(
             host=MEMCACHED_HOST,
             port=MEMCACHED_PORT,
@@ -97,10 +93,10 @@ class TestEmcacheLockTheftProtection:
             inner = lock._lock
             name_bytes = inner._name_bytes
             client = inner._client
-            real_gets = client.gets
+            original_gets = client.gets
 
             async def gets_then_simulate_reacquisition(*args, **kwargs):
-                result = await real_gets(*args, **kwargs)
+                result = await original_gets(*args, **kwargs)
                 await client.delete(name_bytes)
                 await client.add(
                     name_bytes, b"other-holder-token", exptime=INJECTED_KEY_TTL
@@ -111,14 +107,14 @@ class TestEmcacheLockTheftProtection:
             try:
                 await lock.release()
             finally:
-                client.gets = real_gets
+                client.gets = original_gets
 
             current = await client.get(name_bytes)
             assert current is not None
             assert current.value == b"other-holder-token"
             await client.delete(name_bytes)  # cleanup
 
-    async def test_release_still_deletes_when_uncontended(self) -> None:
+    async def test_release_deletes_when_uncontended(self) -> None:
         backend = EmcacheBackend(
             host=MEMCACHED_HOST,
             port=MEMCACHED_PORT,

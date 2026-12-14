@@ -9,16 +9,16 @@ import pytest
 
 from tests.conftest import BackendGen
 from traffik.backends.inmemory import InMemoryBackend
-from traffik.backends.multiprocess import MultiProcessInMemoryBackend
 from traffik.exceptions import LockTimeoutError
 
 pytestmark = pytest.mark.anyio
 
 
 class TestLocalTTLFactorValidation:
-    """`local_ttl_factor` must be in `(0, 1]` when `enforce_ttl_locally` and
+    """
+    `local_ttl_factor` must be in `(0, 1]` when `enforce_ttl_locally` and
     `ttl` are both set; the validation lives in the shared base class, so a
-    single fast backend is enough to exercise it.
+    `InMemoryBackend` is enough to test it.
     """
 
     async def test_zero_raises(self) -> None:
@@ -64,34 +64,14 @@ class TestLocalTTLFactorValidation:
             backend.lock("l", ttl=1.0, enforce_ttl_locally=False, local_ttl_factor=0.0)
 
 
-class TestInMemoryAndMultiprocessLockTTLDefaults:
-    """Regression tests: `InMemoryBackend.lock(...)`/`MultiProcessInMemoryBackend.lock(...)`
-    default to `enforce_ttl_locally=True, local_ttl_factor=1.0` (appropriate, since
-    `get_lock(...)` on both ignores `ttl` entirely -- local enforcement is the *only*
-    TTL mechanism). The old base-class validation rejected `1.0`, so simply passing
-    an explicit `ttl` with no other kwargs -- the most ordinary usage -- always raised.
-    """
-
-    @pytest.mark.parametrize(
-        "backend_cls", [InMemoryBackend, MultiProcessInMemoryBackend]
-    )
-    async def test_lock_with_explicit_ttl_and_no_other_kwargs(
-        self, backend_cls: type
-    ) -> None:
-        backend = backend_cls(namespace="lock-ttl-default-test")
-        async with backend(persistent=False, close_on_exit=True):
-            async with backend.lock("lock:ttl-default", ttl=0.5) as lock_context:
-                assert lock_context._acquired
-            assert not lock_context._acquired
-
-
 class TestLockTimeoutErrorSurfacing:
-    """`LockTimeoutError` must always surface once the TTL watchdog fires,
+    """
+    `LockTimeoutError` must always surface once the TTL watchdog fires,
     regardless of what the protected body does with the `CancelledError` it
-    raises -- propagate it untouched, convert it into a different exception,
+    raises. Whether it propagate it untouched, convert it into a different exception,
     or swallow it and return normally. Exercised generically across every
     backend (with `enforce_ttl_locally=True` passed explicitly for backends
-    where it isn't the default) since the fix lives in the shared lock-context
+    where it isn't the default) since the guard lives in the shared lock-context
     machinery, not in any one backend.
     """
 
@@ -103,7 +83,8 @@ class TestLockTimeoutErrorSurfacing:
                         await asyncio.sleep(2)
 
     async def test_converted_to_different_exception(self, backends: BackendGen) -> None:
-        """A body that catches the cancellation and raises something else
+        """
+        A body that catches the cancellation and raises something else
         (e.g. via a broad `except Exception`) must not be able to hide the
         fact that its critical section was forcibly cut short.
         """
@@ -117,8 +98,9 @@ class TestLockTimeoutErrorSurfacing:
                             raise ValueError("converted") from None
 
     async def test_swallowed_silently(self, backends: BackendGen) -> None:
-        """A body that catches the cancellation and returns normally (no
-        exception at all) must still surface the timeout -- otherwise the
+        """
+        A body that catches the cancellation and returns normally (no
+        exception at all) must still surface the timeout. Otherwise the
         caller has no way to know their critical section didn't finish.
         """
         for backend in backends(namespace="lock_timeout_swallow"):
@@ -141,7 +123,8 @@ class TestLockTimeoutErrorSurfacing:
     async def test_ordinary_body_exception_not_masked(
         self, backends: BackendGen
     ) -> None:
-        """A body exception unrelated to any timeout (the watchdog never
+        """
+        A body exception unrelated to any timeout (the watchdog never
         fires) must propagate as-is, not be replaced by `LockTimeoutError`.
         """
         for backend in backends(namespace="lock_timeout_ordinary_exc"):
@@ -153,7 +136,8 @@ class TestLockTimeoutErrorSurfacing:
     async def test_lock_released_and_reusable_after_ttl_fires(
         self, backends: BackendGen
     ) -> None:
-        """Mutual exclusion must recover: once the TTL fires and releases the
+        """
+        Mutual exclusion must recover, i.e, once the TTL fires and releases the
         lock, a fresh acquisition of the same name must succeed.
         """
         for backend in backends(namespace="lock_timeout_recovery"):

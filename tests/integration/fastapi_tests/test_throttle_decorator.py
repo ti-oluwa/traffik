@@ -208,7 +208,7 @@ class TestThrottleDecorator:
             assert response.headers.get("Retry-After") is not None
 
     async def test_throttled_decorator_websocket(self, app: FastAPI) -> None:
-        """Test `@throttled` decorator with WebSocketThrottle on a WebSocket route."""
+        """Test `@throttled` decorator with `WebSocketThrottle` on a `WebSocket` route."""
         ws_throttle = WebSocketThrottle(
             uid="test-ws-decorator-fa",
             rate=Rate(limit=2, seconds=5),

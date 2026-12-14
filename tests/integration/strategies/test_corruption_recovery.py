@@ -1,6 +1,7 @@
 """
 Strategy recovery from corrupted backend state.
-Stratgies should reset to safe defaults instead of crashing.
+
+Strategies should reset to safe defaults instead of crashing.
 """
 
 import asyncio

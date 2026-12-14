@@ -1189,8 +1189,6 @@ def make_ws_throttle(uid: str, cost: typing.Optional[int] = None) -> MiddlewareT
 
 
 class TestPrepThrottles:
-    """`prep_throttles` - pure function, no app, no framework."""
-
     async def testsort_cheap_first(self) -> None:
         cheap_throttle = make_http_throttle("cheap", cost=1)
         mid_throttle = make_http_throttle("mid", cost=5)
@@ -1289,7 +1287,7 @@ async def test_middleware_sort_parameter_integration(
     async def endpoint(request: Request) -> JSONResponse:
         return JSONResponse({"ok": True})
 
-    def _find_throttle_middleware(app) -> typing.Optional[ThrottleMiddleware]:
+    def find_throttle_middleware(app) -> typing.Optional[ThrottleMiddleware]:
         """Walk the built middleware stack to find the `ThrottleMiddleware` layer."""
         layer = app.middleware_stack
         while layer is not None and not isinstance(layer, ThrottleMiddleware):
@@ -1310,7 +1308,7 @@ async def test_middleware_sort_parameter_integration(
     )
     async with make_client(app1, base_url="http://0.0.0.0") as client:
         await client.get("/test")
-    middleware1 = _find_throttle_middleware(app1)
+    middleware1 = find_throttle_middleware(app1)
     assert middleware1 is not None
     assert middleware1.middleware_throttles["http"] == [
         cheap_throttle,
@@ -1331,7 +1329,8 @@ async def test_middleware_sort_parameter_integration(
     )
     async with make_client(app2, base_url="http://0.0.0.0") as client:
         await client.get("/test")
-    middleware2 = _find_throttle_middleware(app2)
+
+    middleware2 = find_throttle_middleware(app2)
     assert middleware2 is not None
     assert middleware2.middleware_throttles["http"] == [
         expensive_throttle,

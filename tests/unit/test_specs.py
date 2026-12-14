@@ -22,7 +22,7 @@ def test_spec_delimiter_is_pipe() -> None:
     assert SPEC_DELIMITER == "|"
 
 
-# parse_spec(): rate-only specs
+# `parse_spec()`: rate-only specs
 def test_parse_rate_only() -> None:
     parsed = parse_spec("100/min")
     assert parsed.uid is None
@@ -48,7 +48,7 @@ def test_parse_rate_strategy_and_type() -> None:
     assert parsed.type_explicit is True
 
 
-# parse_spec(): uid-only lookup specs
+# `parse_spec()`: uid-only lookup specs
 def test_parse_uid_only_is_lookup() -> None:
     parsed = parse_spec("my_uid")
     assert parsed.uid == "my_uid"
@@ -64,7 +64,7 @@ def test_parse_colon_namespaced_uid_only_is_a_single_uid() -> None:
     assert parsed.lookup_only is True
 
 
-# parse_spec(): uid + rate specs
+# `parse_spec()`: uid + rate specs
 def test_parse_uid_and_rate() -> None:
     parsed = parse_spec("my_uid|100/min")
     assert parsed.uid == "my_uid"
@@ -85,7 +85,7 @@ def test_parse_uid_rate_strategy_and_type() -> None:
     assert parsed.type_explicit is True
 
 
-# parse_spec(): colon-namespaced uids
+# `parse_spec()`: colon-namespaced uids
 # (regression coverage for the `:` vs `|` segment-delimiter bug)
 def test_parse_colon_namespaced_uid_with_rate() -> None:
     parsed = parse_spec("api:items|100/min")
@@ -107,7 +107,7 @@ def test_parse_uid_with_multiple_colons() -> None:
     assert parsed.uid == "tenant:acme:api"
 
 
-# parse_spec(): error handling
+# `parse_spec()`: error handling
 def test_parse_empty_string_raises() -> None:
     with pytest.raises(ParseError):
         parse_spec("")
@@ -153,7 +153,7 @@ def test_parse_too_many_segments_raises() -> None:
         parse_spec("my_uid|100/min|token_bucket|ws|extra")
 
 
-# generate_uid()
+# `generate_uid()`
 def test_generate_uid_returns_unregistered_uid() -> None:
     registry = ThrottleRegistry()
     uid = generate_uid(registry)
@@ -175,7 +175,7 @@ def test_generate_uid_raises_after_max_attempts() -> None:
             generate_uid(registry, max_attempts=3)
 
 
-# resolve_specs(): pre-built throttles pass through unchanged
+# `resolve_specs()`: pre-built throttles pass through unchanged
 def test_resolve_specs_passes_prebuilt_throttle_through() -> None:
     registry = ThrottleRegistry()
     throttle = HTTPThrottle(uid="prebuilt", rate="100/min", registry=registry)
@@ -191,7 +191,7 @@ def test_resolve_specs_mixes_prebuilt_and_string_specs() -> None:
     assert isinstance(resolved[1], HTTPThrottle)
 
 
-# resolve_specs(): constructing throttles from string specs
+# `resolve_specs()`: constructing throttles from string specs
 def test_resolve_specs_constructs_http_throttle_by_default() -> None:
     resolved = resolve_specs(["100/min"], registry=ThrottleRegistry())
     assert isinstance(resolved[0], HTTPThrottle)
@@ -272,7 +272,7 @@ def test_resolve_specs_passes_extra_kwargs_to_constructor() -> None:
     assert resolved[0].cost == 3
 
 
-# resolve_specs(): uid-only lookup specs
+# `resolve_specs()`: uid-only lookup specs
 def test_resolve_specs_looks_up_existing_throttle_by_uid() -> None:
     registry = ThrottleRegistry()
     throttle = HTTPThrottle(uid="api:items", rate="100/min", registry=registry)

@@ -179,9 +179,9 @@ class TestFixedWindow:
 
 class TestFixedWindowWholeSecondWindows:
     """
-    Regression tests for windows of one second or more.
+    Tests for windows of one second or more.
 
-    Their counter used to live under a single key with a TTL, so the TTL
+    Eaelier, their counter used to live under a single key with a TTL, so the TTL
     *was* the window: it started at the first hit and, because of a 2 second
     floor, a `20/1s` rate actually allowed 20 requests per 2 seconds (a
     request 1.1s after a full burst was throttled), and a 2.5s window was cut

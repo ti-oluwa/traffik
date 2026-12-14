@@ -169,7 +169,7 @@ async def test_dynamic_backend_with_middleware(
             elif "free" in auth_header:
                 async with free_backend(close_on_exit=False):
                     return await call_next(request)
-            # No matching tier - fall through to the lifespan-bound backend.
+            # No matching tier so fall through to the lifespan-bound backend.
             return await call_next(request)
 
     async def data_endpoint(request: Request) -> JSONResponse:

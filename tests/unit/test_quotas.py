@@ -97,7 +97,7 @@ class TestQuotaContext:
         """Test that unbound context requires throttle argument."""
         connection = new_connection(throttle_type.connection_type)  # type: ignore
         async with QuotaContext(connection) as quota:
-            # Should raise ValueError when no throttle is provided
+            # Should raise `ValueError` when no throttle is provided
             with pytest.raises(ValueError, match="No throttle specified"):
                 quota.consume()
 
@@ -396,7 +396,7 @@ class TestQuotaContext:
             registry=ThrottleRegistry(),
         )
         connection = new_connection(throttle_type.connection_type)  # type: ignore
-        # Apply only on ValueError
+        # Apply only on `ValueError`
         quota = None
         try:
             async with throttle.quota(
@@ -411,7 +411,7 @@ class TestQuotaContext:
         assert quota.consumed is True
         assert quota.applied_cost == 2
 
-        # Don't apply on TypeError
+        # Don't apply on `TypeError`
         quota2 = None
         try:
             async with throttle.quota(
@@ -702,12 +702,12 @@ class TestQuotaContext:
             registry=ThrottleRegistry(),
         )
 
-        # Mock throttle to raise TypeError
+        # Mock throttle to raise `TypeError`
         async def mock_hit(*args, **kwargs):
             raise TypeError("Wrong type")
 
         mock = AsyncMock(side_effect=mock_hit)
-        # Should retry on ValueError but not TypeError
+        # Should retry on `ValueError` but not `TypeError`
         connection = new_connection(throttle_type.connection_type)  # type: ignore
         with (
             patch.object(throttle_type, "hit", mock),
@@ -716,7 +716,7 @@ class TestQuotaContext:
             async with throttle.quota(connection, apply_on_exit=True) as quota:
                 quota.consume(cost=2, retry=3, retry_on=(ValueError,), base_delay=0.01)
 
-            assert mock.call_count == 1  # Should not retry since it's TypeError
+            assert mock.call_count == 1  # Should not retry since it's `TypeError`
             assert quota.consumed is False  # Should not consume since it didn't retry
             assert quota.applied_cost == 0  # Should not apply since it didn't retry
 
@@ -744,7 +744,7 @@ class TestQuotaContext:
             assert quota2._lock_key == "quota:custom_key"
             quota2.consume(cost=1)
 
-        # Test with lock=False (no locking)
+        # Test with `lock=False` (no locking)
         async with throttle.quota(connection, lock=False) as quota3:
             assert quota3._lock_key is None
             quota3.consume(cost=1)
@@ -785,7 +785,7 @@ class TestQuotaContext:
         async with (
             throttle.quota(connection, lock=True) as parent,
             parent.nested(lock=True, lock_config={"reentrant": True}) as child,
-        ):  # Should work with reentrant=True
+        ):  # Should work with `reentrant=True`
             child.consume(cost=2)
 
     async def test_quota_context_empty_apply(
@@ -857,7 +857,7 @@ class TestQuotaContext:
         )
         connection = new_connection(throttle_type.connection_type)  # type: ignore
         async with throttle.quota(connection, apply_on_exit=False) as quota:
-            # Test __call__ alias for consume
+            # Test `__call__` alias for consume
             quota(cost=2)
             assert quota.queued_cost == 2
 
@@ -880,7 +880,7 @@ class TestQuotaContext:
         )
         connection = new_connection(throttle_type.connection_type)  # type: ignore
         async with throttle.quota(connection, apply_on_exit=False) as parent:
-            # Use quota() alias
+            # Use `quota()` alias
             async with parent.quota() as child:
                 assert child.is_nested is True
                 assert child.parent is parent

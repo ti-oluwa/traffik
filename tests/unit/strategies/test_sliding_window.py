@@ -129,7 +129,7 @@ class TestSlidingWindowLogStrategy:
 
 
 class TestSlidingWindowCounterStrategy:
-    """Tests for SlidingWindowCounterStrategy."""
+    """Tests for `SlidingWindowCounterStrategy`."""
 
     async def test_basic_limiting(self, backend: InMemoryBackend):
         """Test basic rate limiting with sliding window counter."""

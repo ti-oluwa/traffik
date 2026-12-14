@@ -109,7 +109,7 @@ class TestCorruptData:
     Documents current behavior on malformed input.
 
     None of these codecs validate the encoded record count against the
-    actual buffer length before allocating -- a truncated or bit-flipped
+    actual buffer length before allocating. A truncated or bit-flipped
     payload gets its leading bytes reinterpreted as a record count, which
     can be an arbitrarily large number. `_decode_two_floats`/`_decode_two_float_records_and_float`
     (fixed-size, no count prefix) fail with `struct.error` on short input, but

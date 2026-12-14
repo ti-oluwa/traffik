@@ -20,7 +20,7 @@ class TestThrottleRules:
     async def test_bypass_rule_skips_throttle_for_matching_path(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """Requests matching a Bypass should never be throttled."""
+        """Requests matching a `Bypass` should never be throttled."""
         async with inmemory_backend(close_on_exit=True):
             bypass = Bypass(path="/api/users", methods={"GET"})
             throttle = HTTPThrottle(
@@ -56,7 +56,7 @@ class TestThrottleRules:
     async def test_bypass_rule_method_specific(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """Bypass only matches the specified method; other methods still throttle."""
+        """`Bypass` only matches the specified method; other methods still throttle."""
         async with inmemory_backend(close_on_exit=True):
             bypass = Bypass(path="/api/items", methods={"GET"})
             throttle = HTTPThrottle(
@@ -127,7 +127,7 @@ class TestThrottleRules:
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
         """
-        A sub-throttle adds a Bypass to a parent/global throttle so
+        A sub-throttle adds a `Bypass` to a parent/global throttle so
         specific routes skip the global limit.
         """
         async with inmemory_backend(close_on_exit=True):
@@ -224,7 +224,7 @@ class TestThrottleRules:
     async def test_bypass_rule_with_predicate(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """Bypass rule with a predicate: only bypass when the predicate matches."""
+        """`Bypass` rule with a predicate: only bypass when the predicate matches."""
         async with inmemory_backend(close_on_exit=True):
 
             async def is_internal(conn: Request) -> bool:

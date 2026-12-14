@@ -15,7 +15,7 @@ pytestmark = pytest.mark.anyio
 
 
 class TestLeakyBucketStrategy:
-    """Tests for LeakyBucketStrategy."""
+    """Tests for `LeakyBucketStrategy`."""
 
     async def test_basic_limiting(self, backend: InMemoryBackend):
         """Test basic rate limiting with leaky bucket."""
@@ -197,7 +197,7 @@ class TestLeakyBucketStrategy:
 
 
 class TestLeakyBucketWithQueueStrategy:
-    """Tests for LeakyBucketWithQueueStrategy."""
+    """Tests for `LeakyBucketWithQueueStrategy`."""
 
     async def test_basic_limiting(self, backend: InMemoryBackend):
         """Test basic rate limiting with queue."""

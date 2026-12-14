@@ -12,8 +12,8 @@ pytestmark = [pytest.mark.anyio, pytest.mark.concurrent]
 
 @pytest.mark.concurrent
 class TestBackendConcurrency:
-    async def test_increment_high_concurrency(self, backends: BackendGen) -> None:
-        """Test increment with 100 concurrent async tasks."""
+    async def test_increment_concurrent(self, backends: BackendGen) -> None:
+        """Test `increment` with 100 concurrent async tasks."""
         for backend in backends(namespace="concurrent_increment_100"):
             async with backend(close_on_exit=True):
                 key = backend.get_key("counter")
@@ -34,8 +34,8 @@ class TestBackendConcurrency:
                 final = await backend.get(key)
                 assert final == "100"
 
-    async def test_decrement_high_concurrency(self, backends: BackendGen) -> None:
-        """Test decrement with 100 concurrent async tasks."""
+    async def test_decrement_concurrent(self, backends: BackendGen) -> None:
+        """Test `decrement` with 100 concurrent async tasks."""
         for backend in backends(namespace="concurrent_decrement_100"):
             async with backend(close_on_exit=True):
                 key = backend.get_key("counter")
@@ -61,7 +61,7 @@ class TestBackendConcurrency:
                 assert int(final) == 0
 
     async def test_increment_with_ttl_concurrent(self, backends: BackendGen) -> None:
-        """Test increment_with_ttl with 50 concurrent async tasks."""
+        """Test `increment_with_ttl` with 50 concurrent async tasks."""
         for backend in backends(namespace="concurrent_increment_ttl"):
             async with backend(close_on_exit=True):
                 key = backend.get_key("ttl_counter")
@@ -85,7 +85,7 @@ class TestBackendConcurrency:
                 assert final == "50"
 
     async def test_mixed_operations_concurrent(self, backends: BackendGen) -> None:
-        """Test mixed increment/decrement operations concurrently."""
+        """Test mixed `increment`/`decrement` operations concurrently."""
         for backend in backends(namespace="concurrent_mixed_ops"):
             async with backend(close_on_exit=True):
                 key = backend.get_key("mixed_counter")
@@ -105,23 +105,23 @@ class TestBackendConcurrency:
                 assert final == 120
 
     async def test_stress_concurrent_operations(self, backends: BackendGen) -> None:
-        """Stress test with 300 concurrent operations."""
+        """Stress test with 500 concurrent operations."""
         for backend in backends(namespace="stress_concurrent"):
             async with backend(close_on_exit=True):
                 key = backend.get_key("stress_counter")
 
-                # 300 concurrent increments
+                # 500 concurrent increments
                 results = await asyncio.gather(
-                    *[backend.increment(key) for _ in range(300)]
+                    *[backend.increment(key) for _ in range(500)]
                 )
 
                 # Verify atomicity
-                assert len(set(results)) == 300, "Race condition under stress!"
+                assert len(set(results)) == 500, "Race condition under stress!"
                 assert min(results) == 1
-                assert max(results) == 300
+                assert max(results) == 500
 
                 final = await backend.get(key)
-                assert final == "300"
+                assert final == "500"
 
 
 @pytest.mark.concurrent
@@ -129,7 +129,7 @@ class TestBackendCancellation:
     """
     Cancellation (a client disconnect, a request timeout, a server shutdown) is
     ordinary under an HTTP server, and lands wherever a task happens to be,
-    including between a request being sent and its reply being read. It must
+    including between a request being sent and its reply being read. Hence, it must
     never leave a backend's connection able to hand a later caller someone
     else's reply.
 
@@ -175,7 +175,7 @@ class TestBackendCancellation:
 
                 assert not wrong, (
                     f"{type(backend).__name__} returned wrong replies after "
-                    f"cancellation: {wrong[:3]}"
+                    f"cancellation: {wrong[:10]}"
                 )
 
     async def test_lock_survives_cancelled_waiters_and_holders(

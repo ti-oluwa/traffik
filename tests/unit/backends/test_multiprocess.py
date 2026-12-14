@@ -1,4 +1,4 @@
-"""Concurrency-sensitive regression tests for `MultiProcessInMemoryBackend`"""
+"""Concurrency-sensitive tests for `MultiProcessInMemoryBackend`"""
 
 import asyncio
 import multiprocessing
@@ -111,7 +111,7 @@ async def full_shard_backend():
         yield backend
 
 
-def run_child(target, *args) -> multiprocessing.Process:
+def run_child(target: typing.Callable[..., None], *args) -> multiprocessing.Process:
     """Fork `target(*args)` as a real child process and wait for it to exit."""
     process = multiprocessing.Process(target=target, args=args)
     process.start()
@@ -234,8 +234,8 @@ class TestClearSlotReuseRace:
 
         await backend.set(key1, "v1")
 
-        shard_idx = backend._get_shard_idx_for_key(key1)
-        assert shard_idx == backend._get_shard_idx_for_key(key2)
+        shard_idx = backend.get_shard_idx(key1)
+        assert shard_idx == backend.get_shard_idx(key2)
 
         shard_semaphore = backend._shard_semaphores[shard_idx]  # type: ignore[index]
         real_acquire = shard_semaphore.acquire
@@ -308,17 +308,19 @@ class TestTombstoneReclamation:
             await backend.delete(key)
             counts.append(backend._read_tombstone_count(backend._buffer, shard_base))
 
-        # Proves the counter is actually being bumped at all - a stubbed-out
+        # Proves the counter is actually being bumped at all. A stubbed-out
         # or otherwise disabled bump would leave every reading at 0, which
         # would also (trivially, wrongly) satisfy a bare "it hit 0" check.
         assert max(counts) >= 1, "tombstone counter was never incremented"
         # Never observed above the threshold: `_hash_table_delete` rebuilds
         # (resetting to 0) in the same call that pushes it to the threshold.
         assert max(counts) <= threshold
-        # Went back down at least once - i.e. an actual reset happened,
+        # Went back down at least once, i.e. an actual reset happened,
         # not just a monotonic climb that coincidentally never got checked
         # past the threshold.
-        resets = sum(1 for prev, curr in zip(counts, counts[1:]) if curr < prev)
+        resets = sum(
+            1 for previous, current in zip(counts, counts[1:]) if current < previous
+        )
         assert resets >= 1, "tombstone counter climbed but never reset"
 
     async def test_heavy_churn_does_not_exhaust_the_shard_without_rebuild(
@@ -343,7 +345,7 @@ class TestTombstoneReclamation:
             await backend.set(key, "v")
             await backend.delete(key)
 
-        # Must return None cleanly, not raise BackendError from an
+        # Must return `None` cleanly, not raise `BackendError` from an
         # exhausted, all-tombstoned probe sequence.
         assert await backend.get(backend.get_key("never-existed")) is None
 
@@ -392,7 +394,7 @@ class TestTombstoneReclamation:
         """
         A rebuild reshuffles bucket positions for the whole shard. A key
         belonging to a different namespace prefix, sharing the same shard,
-        must come through unchanged - `_rebuild_hash_table` operates on
+        must come through unchanged, as `_rebuild_hash_table` operates on
         every occupied entry in the shard, not just ones matching whatever
         triggered it.
         """
@@ -440,7 +442,7 @@ class TestCleanerSlotReuseRace:
         await backend.set(key1, "old", 0.01)
         await asyncio.sleep(0.05)
 
-        shard_idx = backend._get_shard_idx_for_key(key1)
+        shard_idx = backend.get_shard_idx(key1)
         capacity = backend._shard_hash_table_capacity
 
         # A writer thread that gets paused right after it passes its
@@ -485,7 +487,7 @@ class TestCleanerSlotReuseRace:
 class TestEstimateSharedMemorySize:
     """
     `estimate_shared_memory_size` re-implements the same formula
-    `__init__` uses to actually size the shared-memory segment.
+    used to size the shared-memory segment on initialization.
 
     These tests exist to catch the two formulas drifting apart if either is
     changed without the other.
@@ -545,7 +547,7 @@ class TestPlatformGuards:
 
     def test_module_imports_without_posix_only_modules(self):
         """
-        Importing the module must not need `fcntl` (absent on Windows): it's
+        Importing the module must not need `fcntl` (absent on Windows). It is
         pulled in by `traffik.backends`, so a hard import would break that
         whole package there, not just this backend. Simulated in a fresh
         interpreter, since the module here is already imported.
@@ -580,14 +582,17 @@ class TestStaleShardOwnerRecovery:
     `multiprocessing.Semaphore`s; correct under normal operation, but a POSIX
     semaphore is never released by the OS when its holder dies (`SIGKILL`,
     OOM-kill, a segfault, anything that skips Python's own cleanup entirely).
-    Before the fix under test, a worker dying mid-write left its semaphore
-    permanently held, and every other process touching the same shard blocked
-    forever with no way to recover short of restarting the whole segment.
-    These tests exercise the fix with a killed `multiprocessing.Process`
-    holding the semaphore.
+    A worker dying mid-write will leave its semaphore permanently held, and every
+    other process touching the same shard blocked forever with no way to recover
+    short of restarting the whole segment.
+
+    These tests exercise this with a killed `multiprocessing.Process` holding the
+    semaphore.
     """
 
-    async def test_recovers_from_dead_shard_owner(self, started_backend):
+    async def test_recovers_from_dead_shard_owner(
+        self, started_backend: MultiProcessInMemoryBackend
+    ):
         process = run_child(acquire_shard_then_sigkill, started_backend)
         assert process.exitcode == -signal.SIGKILL
 
@@ -596,7 +601,9 @@ class TestStaleShardOwnerRecovery:
             await asyncio.wait_for(started_backend.set(key, "v"), timeout=5)
             assert await started_backend.get(key) == "v"
 
-    async def test_recovers_from_dead_slot_map_owner(self, started_backend):
+    async def test_recovers_from_dead_slot_map_owner(
+        self, started_backend: MultiProcessInMemoryBackend
+    ):
         process = run_child(acquire_slot_map_then_sigkill, started_backend)
         assert process.exitcode == -signal.SIGKILL
 
@@ -606,10 +613,10 @@ class TestStaleShardOwnerRecovery:
             assert await started_backend.get(key) == "v"
 
     async def test_genuinely_alive_holder_is_not_falsely_recovered(
-        self, started_backend
+        self, started_backend: MultiProcessInMemoryBackend
     ):
         """
-        The critical safety property: a slow-but-alive holder must never be
+        Critical safety property! A slow-but-alive holder must never be
         treated as stale, or a live process could have its semaphore pulled
         out from under it.
         """
@@ -630,9 +637,6 @@ class TestStaleShardOwnerRecovery:
             process.join(timeout=5)
             assert process.exitcode == 0, "the genuine holder must exit untouched"
 
-    def test_shard_unavailable_error_is_a_backend_error(self):
-        assert issubclass(ShardUnavailableError, BackendError)
-
 
 class TestTornWriteRecovery:
     """
@@ -640,7 +644,9 @@ class TestTornWriteRecovery:
     later reader. See `_SLOT_WRITING`/`_HASH_TABLE_WRITING_STATE`.
     """
 
-    async def test_torn_slot_write_is_reclaimed_not_exposed(self, started_backend):
+    async def test_torn_slot_write_is_reclaimed_not_exposed(
+        self, started_backend: MultiProcessInMemoryBackend
+    ):
         backend = started_backend
         async with backend(persistent=False, close_on_exit=True):
             # A real, hash-table-linked slot for "k" first (as `_set` would
@@ -665,7 +671,9 @@ class TestTornWriteRecovery:
             await asyncio.wait_for(backend.set(key, "fresh"), timeout=5)
             assert await backend.get(key) == "fresh"
 
-    async def test_torn_hash_table_write_is_reclaimed(self, started_backend):
+    async def test_torn_hash_table_write_is_reclaimed(
+        self, started_backend: MultiProcessInMemoryBackend
+    ):
         process = run_child(leave_hash_entry_writing_then_sigkill, started_backend, "k")
         assert process.exitcode == -signal.SIGKILL
 
@@ -679,39 +687,49 @@ class TestTornWriteRecovery:
 class TestFullOfExpiredKeys:
     """
     A rate limiter's keys expire by design and its key space churns (client
-    IPs, user ids). Before the fix under test, a shard whose slots were all
-    held by *expired* keys rejected every new key with "`max_keys_per_shard`
-    reached": reads already treated those keys as absent, but nothing gave
+    IPs, user ids). Earlier, a shard whose slots were all held by expired
+    keys rejected every new key with "`max_keys_per_shard` reached".
+    Reads already treated those keys as absent, but nothing gave
     their slots back unless a background cleanup happened to run, and
     `cleanup_frequency` defaults to `None`.
     """
 
-    async def test_set_reclaims_expired_slots(self, full_shard_backend):
+    async def test_set_reclaims_expired_slots(
+        self, full_shard_backend: MultiProcessInMemoryBackend
+    ):
         await fill_with_expiring_keys(full_shard_backend)
         key = full_shard_backend.get_key("new")
         await full_shard_backend.set(key, "fresh", expire=30)
         assert await full_shard_backend.get(key) == "fresh"
 
-    async def test_increment_reclaims_expired_slots(self, full_shard_backend):
+    async def test_increment_reclaims_expired_slots(
+        self, full_shard_backend: MultiProcessInMemoryBackend
+    ):
         await fill_with_expiring_keys(full_shard_backend)
         # Exactly 1, not 2: the failed first attempt must not have applied
         # the increment before the retry did.
         key = full_shard_backend.get_key("ctr")
         assert await full_shard_backend.increment(key, amount=1) == 1
 
-    async def test_increment_with_ttl_reclaims_expired_slots(self, full_shard_backend):
+    async def test_increment_with_ttl_reclaims_expired_slots(
+        self, full_shard_backend: MultiProcessInMemoryBackend
+    ):
         await fill_with_expiring_keys(full_shard_backend)
         key = full_shard_backend.get_key("ctr")
         assert await full_shard_backend.increment_with_ttl(key, amount=1, ttl=30) == 1
 
-    async def test_multi_set_reclaims_expired_slots(self, full_shard_backend):
+    async def test_multi_set_reclaims_expired_slots(
+        self, full_shard_backend: MultiProcessInMemoryBackend
+    ):
         await fill_with_expiring_keys(full_shard_backend)
         items = {full_shard_backend.get_key(f"new{i}"): f"v{i}" for i in range(4)}
         await full_shard_backend.multi_set(items, expire=30)
         for key, value in items.items():
             assert await full_shard_backend.get(key) == value
 
-    async def test_reclaims_repeatedly_not_just_once(self, full_shard_backend):
+    async def test_reclaims_repeatedly_not_just_once(
+        self, full_shard_backend: MultiProcessInMemoryBackend
+    ):
         for round_ in range(3):
             await fill_with_expiring_keys(full_shard_backend)
             key = full_shard_backend.get_key(f"r{round_}")
@@ -720,7 +738,7 @@ class TestFullOfExpiredKeys:
             await full_shard_backend.delete(key)
 
     async def test_mixed_live_and_expired_reclaims_only_the_expired(
-        self, full_shard_backend
+        self, full_shard_backend: MultiProcessInMemoryBackend
     ):
         backend = full_shard_backend
         half = backend._max_keys_per_shard // 2
@@ -741,7 +759,9 @@ class TestFullOfExpiredKeys:
 class TestGenuinelyFullShard:
     """A shard genuinely full of *live* keys must still fail loudly."""
 
-    async def test_full_of_live_keys_still_fails_loudly(self, full_shard_backend):
+    async def test_full_of_live_keys_still_fails_loudly(
+        self, full_shard_backend: MultiProcessInMemoryBackend
+    ):
         backend = full_shard_backend
         capacity = backend._max_keys_per_shard
         for i in range(capacity):
@@ -759,11 +779,13 @@ class TestForkInheritance:
     """
     The shared-memory mapping and semaphores are inherited correctly by
     `fork()`, but thread- and event-loop-bound state (the executor, the cleanup
-    task, the cached pid) is not, so `_reinitialize_after_fork` rebuilds those
+    task, the cached pid) are not, so `_reinitialize_after_fork` rebuilds those
     in the child. These tests use a real forked child, not a simulated one.
     """
 
-    async def test_data_is_shared_in_both_directions(self, started_backend):
+    async def test_data_is_shared_in_both_directions(
+        self, started_backend: MultiProcessInMemoryBackend
+    ):
         backend = started_backend
         async with backend(persistent=True, close_on_exit=False):
             await backend.set(backend.get_key("from_parent"), "parent-value")

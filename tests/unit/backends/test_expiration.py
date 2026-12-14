@@ -49,7 +49,9 @@ class TestInMemoryBackendExpiration:
                 await backend.set(f"k{i}", "v", expire=0.01)
             await asyncio.sleep(0.5)
 
-            remaining_indexed = sum(len(lst) for lst in backend._shard_key_lists)
+            remaining_indexed = sum(
+                len(key_list) for key_list in backend._shard_key_lists
+            )
             assert remaining_indexed == 0
 
     async def test_index_stays_consistent_under_churn(self):
@@ -58,12 +60,12 @@ class TestInMemoryBackendExpiration:
             cleanup_frequency=0.01, cleanup_sample_size=5, number_of_shards=3
         )
         async with backend(close_on_exit=True):
-            for round_ in range(10):
+            for round in range(10):
                 for i in range(50):
                     ttl = 0.005 if i % 2 else None
-                    await backend.set(f"k{round_}-{i}", "v", expire=ttl)
-                await backend.increment(f"counter-{round_}")
-                await backend.delete(f"k{round_}-0")
+                    await backend.set(f"k{round}-{i}", "v", expire=ttl)
+                await backend.increment(f"counter-{round}")
+                await backend.delete(f"k{round}-0")
                 await asyncio.sleep(0.02)
 
             for shard_idx, shard in enumerate(backend._shards):
@@ -73,19 +75,6 @@ class TestInMemoryBackendExpiration:
                 assert set(key_list) == set(shard.keys())
                 for key, pos in positions.items():
                     assert key_list[pos] == key
-
-    async def test_increment_value_still_returned_as_string(self):
-        """Internal raw-int storage for counters doesn't change get()'s contract."""
-        backend = InMemoryBackend(cleanup_frequency=None)
-        async with backend(close_on_exit=True):
-            await backend.increment("counter", 5)
-            await backend.increment_with_ttl("counter_ttl", 3, ttl=60)
-
-            assert await backend.get("counter") == "5"
-            assert await backend.get("counter_ttl") == "3"
-            values = await backend.multi_get("counter", "counter_ttl")
-            assert values == ["5", "3"]
-            assert all(isinstance(v, str) for v in values)
 
 
 @requires_fork

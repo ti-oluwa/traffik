@@ -27,7 +27,7 @@ def test_throttled_no_throttles_raises() -> None:
 
 
 async def test_throttled_no_connection_raises() -> None:
-    """Raises ValueError when no HTTPConnection/WebSocket is in the call args."""
+    """Raises `ValueError` when no `HTTPConnection`/`WebSocket` is in the call args."""
     throttle = HTTPThrottle(
         "test-decorator-no-conn",
         rate="5/s",
@@ -210,7 +210,7 @@ class TestDecoratorWithHTTPThrottle:
     async def test_connection_in_kwargs(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """Finds the HTTPConnection even when passed as a keyword arg."""
+        """Finds the `HTTPConnection` even when passed as a keyword arg."""
         async with inmemory_backend(close_on_exit=True):
             throttle = HTTPThrottle(
                 f"test-decorator-kwargs-{web_framework.name}",
@@ -234,7 +234,7 @@ class TestDecoratorWithHTTPThrottle:
     async def test_different_routes_share_throttle_but_scope_by_path(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """Same throttle instance on two routes -- path is part of the key."""
+        """Same throttle instance on two routes but path is part of the key."""
         async with inmemory_backend(close_on_exit=True):
             throttle = HTTPThrottle(
                 f"test-decorator-routes-{web_framework.name}",
@@ -269,7 +269,7 @@ class TestDecoratorWithHTTPThrottle:
     async def test_retry_after_header(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """A throttled response includes a Retry-After header."""
+        """A throttled response includes a `"Retry-After"` header."""
         async with inmemory_backend(close_on_exit=True):
             throttle = HTTPThrottle(
                 f"test-decorator-retry-{web_framework.name}",
@@ -398,7 +398,7 @@ class TestDecoratorWithWebSocketThrottle:
     async def test_different_routes_share_throttle_but_scope_by_path(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """Same throttle instance on two WS routes -- path is part of the key."""
+        """Same throttle instance on two WS routes but path is part of the key."""
         async with inmemory_backend(close_on_exit=True):
             throttle = WebSocketThrottle(
                 f"test-ws-decorator-routes-{web_framework.name}",

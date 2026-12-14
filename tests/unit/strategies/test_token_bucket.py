@@ -15,7 +15,7 @@ pytestmark = pytest.mark.anyio
 
 
 class TestTokenBucketStrategy:
-    """Tests for TokenBucketStrategy."""
+    """Tests for `TokenBucketStrategy`."""
 
     async def test_basic_limiting(self, backend: InMemoryBackend):
         """Test basic rate limiting with token bucket."""
@@ -180,7 +180,7 @@ class TestTokenBucketStrategy:
 
 
 class TestTokenBucketWithDebtStrategy:
-    """Tests for TokenBucketWithDebtStrategy."""
+    """Tests for `TokenBucketWithDebtStrategy`."""
 
     async def test_basic_limiting(self, backend: InMemoryBackend):
         """Test basic rate limiting with debt tracking."""

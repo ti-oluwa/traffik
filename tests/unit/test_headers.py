@@ -19,10 +19,10 @@ from traffik.rates import Rate
 from traffik.typing import StrategyStat
 
 
-def _make_stat(
+def make_stat(
     limit: int = 10, hits_remaining: float = 5, wait_ms: float = 0
 ) -> StrategyStat[typing.Mapping[typing.Hashable, typing.Any]]:
-    """Helper to create a StrategyStat for testing."""
+    """Helper to create a `StrategyStat` for testing."""
     return StrategyStat(
         key="test:key",
         rate=Rate(limit=limit, seconds=10),
@@ -64,47 +64,47 @@ class TestHeaderInit:
 class TestHeaderCheck:
     def test_check_always_returns_true(self) -> None:
         h = Header("val", when="always")
-        stat = _make_stat(hits_remaining=5)
+        stat = make_stat(hits_remaining=5)
         assert h.check(None, stat) is True  # type: ignore[arg-type]
 
     def test_check_throttled_when_not_throttled(self) -> None:
         h = Header("val", when="throttled")
-        stat = _make_stat(hits_remaining=5)
+        stat = make_stat(hits_remaining=5)
         assert h.check(None, stat) is False  # type: ignore[arg-type]
 
     def test_check_throttled_when_throttled(self) -> None:
         h = Header("val", when="throttled")
-        stat = _make_stat(hits_remaining=0)
+        stat = make_stat(hits_remaining=0)
         assert h.check(None, stat) is True  # type: ignore[arg-type]
 
     def test_check_throttled_when_negative_remaining(self) -> None:
         h = Header("val", when="throttled")
-        stat = _make_stat(hits_remaining=-1)
+        stat = make_stat(hits_remaining=-1)
         assert h.check(None, stat) is True  # type: ignore[arg-type]
 
     def test_check_custom_predicate(self) -> None:
         predicate = lambda conn, stat, ctx: stat.hits_remaining < 3  # noqa: E731
         h = Header("val", when=predicate)
-        assert h.check(None, _make_stat(hits_remaining=2)) is True  # type: ignore[arg-type]
-        assert h.check(None, _make_stat(hits_remaining=5)) is False  # type: ignore[arg-type]
+        assert h.check(None, make_stat(hits_remaining=2)) is True  # type: ignore[arg-type]
+        assert h.check(None, make_stat(hits_remaining=5)) is False  # type: ignore[arg-type]
 
 
 class TestHeaderResolve:
     def test_resolve_static(self) -> None:
         h = Header("static-value", when="always")
-        stat = _make_stat()
+        stat = make_stat()
         assert h.resolve(None, stat) == "static-value"  # type: ignore[arg-type]
 
     def test_resolve_dynamic(self) -> None:
         resolver = lambda conn, stat, ctx: f"remaining-{stat.hits_remaining}"  # noqa: E731
         h = Header(resolver, when="always")
-        stat = _make_stat(hits_remaining=7)
+        stat = make_stat(hits_remaining=7)
         assert h.resolve(None, stat) == "remaining-7"  # type: ignore[arg-type]
 
     def test_resolve_dynamic_with_context(self) -> None:
         resolver = lambda conn, stat, ctx: ctx.get("prefix", "") + "value"  # noqa: E731
         h = Header(resolver, when="always")
-        stat = _make_stat()
+        stat = make_stat()
         assert h.resolve(None, stat, {"prefix": "X-"}) == "X-value"  # type: ignore[arg-type]
 
 
@@ -132,34 +132,34 @@ class TestHeaderWhen:
         resolver = lambda conn, stat, ctx: "dynamic"  # noqa: E731
         h = Header(resolver, when="always")
         h2 = h.when("throttled")
-        stat = _make_stat(hits_remaining=0)
+        stat = make_stat(hits_remaining=0)
         assert h2.resolve(None, stat) == "dynamic"  # type: ignore[arg-type]
 
 
 class TestHeaderFactoryMethods:
     def test_limit(self) -> None:
         h = Header.LIMIT(when="always")
-        stat = _make_stat(limit=100)
+        stat = make_stat(limit=100)
         assert h.resolve(None, stat) == "100"  # type: ignore[arg-type]
 
     def test_remaining(self) -> None:
         h = Header.REMAINING(when="always")
-        stat = _make_stat(hits_remaining=42)
+        stat = make_stat(hits_remaining=42)
         assert h.resolve(None, stat) == "42"  # type: ignore[arg-type]
 
     def test_reset_milliseconds(self) -> None:
         h = Header.RESET_MILLISECONDS(when="always")
-        stat = _make_stat(wait_ms=1500)
+        stat = make_stat(wait_ms=1500)
         assert h.resolve(None, stat) == "1500"  # type: ignore[arg-type]
 
     def test_reset_seconds(self) -> None:
         h = Header.RESET_SECONDS(when="always")
-        stat = _make_stat(wait_ms=1500)
+        stat = make_stat(wait_ms=1500)
         assert h.resolve(None, stat) == str(math.ceil(1500 / 1000))  # type: ignore[arg-type]
 
     def test_reset_seconds_rounds_up(self) -> None:
         h = Header.RESET_SECONDS(when="always")
-        stat = _make_stat(wait_ms=100)
+        stat = make_stat(wait_ms=100)
         assert h.resolve(None, stat) == "1"  # type: ignore[arg-type]
 
 

@@ -20,12 +20,12 @@ class TestStrategyStateSerialization:
     Test strategy state persistence via `traffik.strategies._serde`.
 
     TokenBucket/LeakyBucket store `(value, timestamp)` tuples via
-    `_decode_two_floats`; SlidingWindowLog stores a list of `(timestamp, cost)`
+    `_decode_two_floats`; `SlidingWindowLog` stores a list of `(timestamp, cost)`
     pairs via `_decode_two_float_records`.
     """
 
     async def test_sliding_window_log_state_persistence(self, backend: InMemoryBackend):
-        """Test SlidingWindowLog stores and retrieves state correctly."""
+        """Test `SlidingWindowLog` stores and retrieves state correctly."""
         strategy = SlidingWindowLogStrategy()
         rate = Rate.parse("5/s")
         key = "user:123"
@@ -55,7 +55,7 @@ class TestStrategyStateSerialization:
             assert isinstance(entry[1], (int, float)), "Cost should be numeric"
 
     async def test_token_bucket_state_persistence(self, backend: InMemoryBackend):
-        """Test TokenBucket stores and retrieves state correctly."""
+        """Test `TokenBucket` stores and retrieves state correctly."""
         strategy = TokenBucketStrategy(burst_size=100)
         rate = Rate.parse("10/s")
         key = "user:bucket"
@@ -70,7 +70,7 @@ class TestStrategyStateSerialization:
 
         assert stored is not None, "State should be stored"
 
-        # Verify deserialization -- (tokens, last_refill), not a dict
+        # Verify deserialization - (tokens, last_refill)
         tokens, last_refill = _decode_two_floats(stored)
         assert isinstance(tokens, float)
         assert isinstance(last_refill, float)
@@ -80,7 +80,7 @@ class TestStrategyStateSerialization:
         assert last_refill > 0, "Last refill should be positive timestamp"
 
     async def test_leaky_bucket_state_persistence(self, backend: InMemoryBackend):
-        """Test LeakyBucket stores and retrieves state correctly."""
+        """Test `LeakyBucket` stores and retrieves state correctly."""
         strategy = LeakyBucketStrategy()
         rate = Rate.parse("10/s")
         key = "user:leaky"
@@ -95,7 +95,7 @@ class TestStrategyStateSerialization:
 
         assert stored is not None, "State should be stored"
 
-        # Verify deserialization -- (level, last_leak), not a dict
+        # Verify deserialization - (level, last_leak)
         level, last_leak = _decode_two_floats(stored)
         assert isinstance(level, float)
         assert isinstance(last_leak, float)
@@ -103,7 +103,7 @@ class TestStrategyStateSerialization:
         assert last_leak > 0
 
     async def test_gcra_state_persistence(self, backend: InMemoryBackend):
-        """Test GCRA stores TAT correctly as string (simple value)."""
+        """Test `GCRA` stores TAT correctly as string (simple value)."""
         strategy = GCRAStrategy(burst_tolerance_ms=0)
         rate = Rate.parse("10/s")
         key = "user:gcra"
@@ -118,12 +118,12 @@ class TestStrategyStateSerialization:
 
         assert tat_str is not None, "TAT should be stored"
 
-        # GCRA stores as simple string, not through _serde
+        # GCRA stores as simple string, not through `_serde`
         tat = float(tat_str)
         assert tat > 0, "TAT should be positive"
 
     async def test_quota_rollover_state_persistence(self, backend: InMemoryBackend):
-        """Test QuotaWithRollover persistence."""
+        """Test `QuotaWithRollover` persistence."""
         strategy = QuotaWithRolloverStrategy(rollover_percentage=0.5, max_rollover=50)
         rate = Rate.parse("100/minute")
         key = "user:quota"

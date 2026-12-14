@@ -696,10 +696,10 @@ async def test_all_strategies_handle_unlimited_rate(
 
 
 class TestCustomStrategiesGetStat:
-    """Tests for get_stat methods on custom strategies."""
+    """Tests for `get_stat` methods on custom strategies."""
 
     async def test_tiered_rate_strategy_get_stat(self, backend: InMemoryBackend):
-        """Test TieredRateStrategy get_stat method."""
+        """Test `TieredRateStrategy.get_stat` method."""
         strategy = TieredRateStrategy(
             tier_multipliers={"free": 1.0, "premium": 5.0},
             default_tier="free",
@@ -728,7 +728,7 @@ class TestCustomStrategiesGetStat:
         assert stat.metadata["current_count"] == 20  # type: ignore
 
     async def test_adaptive_throttle_strategy_get_stat(self, backend: InMemoryBackend):
-        """Test AdaptiveThrottleStrategy get_stat method."""
+        """Test `AdaptiveThrottleStrategy.get_stat` method."""
         strategy = AdaptiveThrottleStrategy(load_threshold=0.8)
         rate = Rate.parse("20/s")
         key = "user:adaptive_stat"
@@ -750,7 +750,7 @@ class TestCustomStrategiesGetStat:
         assert stat.metadata["current_load"] > 0  # type: ignore
 
     async def test_priority_queue_strategy_get_stat(self, backend: InMemoryBackend):
-        """Test PriorityQueueStrategy get_stat method."""
+        """Test `PriorityQueueStrategy.get_stat` method."""
         strategy = PriorityQueueStrategy()
         rate = Rate.parse("10/s")
         key = "user:priority_stat"
@@ -797,7 +797,7 @@ class TestCustomStrategiesGetStat:
         assert stat.metadata["usage"] == 5  # type: ignore
 
     async def test_time_of_day_strategy_get_stat(self, backend: InMemoryBackend):
-        """Test TimeOfDayStrategy get_stat method."""
+        """Test `TimeOfDayStrategy.get_stat` method."""
         strategy = TimeOfDayStrategy(
             time_windows=[
                 (0, 6, 0.5),  # Night
@@ -822,7 +822,7 @@ class TestCustomStrategiesGetStat:
     async def test_cost_based_token_bucket_strategy_get_stat(
         self, backend: InMemoryBackend
     ):
-        """Test CostBasedTokenBucketStrategy get_stat method."""
+        """Test `CostBasedTokenBucketStrategy.get_stat` method."""
         strategy = CostBasedTokenBucketStrategy(burst_size=15)
         rate = Rate.parse("10/s")
         key = "user:costbucket_stat"
@@ -843,7 +843,7 @@ class TestCustomStrategiesGetStat:
         assert stat.metadata["cost_history_size"] >= 0  # type: ignore
 
     async def test_gcra_strategy_get_stat(self, backend: InMemoryBackend):
-        """Test GCRAStrategy get_stat method."""
+        """Test `GCRAStrategy.get_stat` method."""
         strategy = GCRAStrategy(burst_tolerance_ms=100)
         rate = Rate.parse("10/s")  # emission interval = 100ms
         key = "user:gcra_stat"

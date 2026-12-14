@@ -1,12 +1,12 @@
 """
-Fully async test client for ASGI applications.
+Async test client for ASGI applications.
 
 HTTP is handled by an internal `httpx2.AsyncClient` over `ASGITransport`with
 async `get`/`post`/`put`/`patch`/`delete`/`head`/`options`, all going through
 `request()` underneath, same as `httpx` itself.
 
 WebSocket connections use a hand-rolled queue-driven session (`AsyncWebSocketTestSession`)
-since `httpx` doesn't implement the WebSocket half of ASGI. Both HTTP and WebSocket calls run
+since `httpx` doesn't implement the `WebSocket` half of ASGI. Both HTTP and WebSocket calls run
 against the same app instance and share the same ASGI *lifespan* (startup on
 `__aenter__`, shutdown on `__aexit__`).
 """

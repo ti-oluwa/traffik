@@ -326,12 +326,12 @@ class TestFailover:
         self, throttle_type: type[Throttle[HTTPConnection]]
     ) -> None:
         """
-        Regression test: if the HALF_OPEN probe attempt raises
-        `asyncio.CancelledError` (a client disconnect, a request timeout, a
-        server shutdown, all ordinary occurrences), the handler used to
-        re-raise immediately without ever calling `record_success()` or
-        `record_failure()`. That left `_probe_in_progress` `True` forever,
-        permanently preventing the circuit from ever probing again.
+        If the HALF_OPEN probe attempt raises `asyncio.CancelledError`
+        (a client disconnect, a request timeout, a server shutdown, all
+        ordinary occurrences), the handler used to re-raise immediately without
+        ever calling `record_success()` or `record_failure()`. That left
+        `_probe_in_progress` `True` forever, permanently preventing the circuit
+        from ever probing again.
         """
         primary = InMemoryBackend(namespace="primary-cancel")
         secondary = InMemoryBackend(namespace="fallback-cancel")

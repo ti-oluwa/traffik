@@ -1451,7 +1451,7 @@ class MultiProcessInMemoryBackend(ThrottleBackend[None, HTTPConnectionT]):
                 "Backend executor has shutdown! Ensure backend is initialized."
             )
 
-    def _get_shard_idx_for_key(self, key: str) -> int:
+    def get_shard_idx(self, key: str) -> int:
         """
         Return the shard index for `key`.
 
@@ -2396,7 +2396,7 @@ class MultiProcessInMemoryBackend(ThrottleBackend[None, HTTPConnectionT]):
         assert buffer is not None
         now = monotonic()
         key_bytes = key.encode("utf-8")
-        shard_idx = self._get_shard_idx_for_key(key)
+        shard_idx = self.get_shard_idx(key)
         shard_base = self._get_shard_base(shard_idx)
 
         self._acquire_slot_map(shard_idx)
@@ -2450,7 +2450,7 @@ class MultiProcessInMemoryBackend(ThrottleBackend[None, HTTPConnectionT]):
         assert buffer is not None
         key_bytes = key.encode("utf-8")
         expires_at = (monotonic() + expire) if expire is not None else 0.0
-        shard_idx = self._get_shard_idx_for_key(key)
+        shard_idx = self.get_shard_idx(key)
         shard_base = self._get_shard_base(shard_idx)
 
         for _ in range(self._max_aba_retries):
@@ -2517,7 +2517,7 @@ class MultiProcessInMemoryBackend(ThrottleBackend[None, HTTPConnectionT]):
         buffer = self._buffer
         assert buffer is not None
         key_bytes = key.encode("utf-8")
-        shard_idx = self._get_shard_idx_for_key(key)
+        shard_idx = self.get_shard_idx(key)
         shard_base = self._get_shard_base(shard_idx)
 
         self._acquire_shard(shard_idx)
@@ -2557,7 +2557,7 @@ class MultiProcessInMemoryBackend(ThrottleBackend[None, HTTPConnectionT]):
         assert buffer is not None
         now = monotonic()
         key_bytes = key.encode("utf-8")
-        shard_idx = self._get_shard_idx_for_key(key)
+        shard_idx = self.get_shard_idx(key)
         shard_base = self._get_shard_base(shard_idx)
 
         for _ in range(self._max_aba_retries):
@@ -2628,7 +2628,7 @@ class MultiProcessInMemoryBackend(ThrottleBackend[None, HTTPConnectionT]):
         assert buffer is not None
         now = monotonic()
         key_bytes = key.encode("utf-8")
-        shard_idx = self._get_shard_idx_for_key(key)
+        shard_idx = self.get_shard_idx(key)
         shard_base = self._get_shard_base(shard_idx)
 
         self._acquire_slot_map(shard_idx)
@@ -2683,7 +2683,7 @@ class MultiProcessInMemoryBackend(ThrottleBackend[None, HTTPConnectionT]):
         assert buffer is not None
         now = monotonic()
         key_bytes = key.encode("utf-8")
-        shard_idx = self._get_shard_idx_for_key(key)
+        shard_idx = self.get_shard_idx(key)
         shard_base = self._get_shard_base(shard_idx)
 
         for _ in range(self._max_aba_retries):
@@ -2899,9 +2899,7 @@ class MultiProcessInMemoryBackend(ThrottleBackend[None, HTTPConnectionT]):
 
             aba_by_shard: dict[int, list[str]] = {}
             for key in aba_keys:
-                aba_by_shard.setdefault(self._get_shard_idx_for_key(key), []).append(
-                    key
-                )
+                aba_by_shard.setdefault(self.get_shard_idx(key), []).append(key)
 
             for shard_idx in sorted(aba_by_shard):
                 shard_base = self._get_shard_base(shard_idx)
@@ -3263,7 +3261,7 @@ class MultiProcessInMemoryBackend(ThrottleBackend[None, HTTPConnectionT]):
 
         shard_to_keys: dict[int, list[str]] = {}
         for key in keys:
-            shard_to_keys.setdefault(self._get_shard_idx_for_key(key), []).append(key)
+            shard_to_keys.setdefault(self.get_shard_idx(key), []).append(key)
 
         result_map = await asyncio.get_running_loop().run_in_executor(  # type: ignore[arg-type]
             self._executor, self._multi_get, shard_to_keys
@@ -3291,7 +3289,7 @@ class MultiProcessInMemoryBackend(ThrottleBackend[None, HTTPConnectionT]):
 
         shard_to_items: dict[int, list[tuple[str, str]]] = {}
         for key, value in items.items():
-            shard_to_items.setdefault(self._get_shard_idx_for_key(key), []).append(
+            shard_to_items.setdefault(self.get_shard_idx(key), []).append(
                 (
                     key,
                     value,

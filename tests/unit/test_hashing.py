@@ -11,7 +11,7 @@ class TestHash32:
     """
     Tests for `hash_32` (XXH32) against known test vectors.
 
-    The values are pinned on purpose: shard routing and hash-table buckets depend
+    The values are pinned on purpose. Shard routing and hash-table buckets depend
     on them, so a change in algorithm or seed must fail here loudly.
     """
 
@@ -54,7 +54,7 @@ class TestHash64Hex:
     """
     Tests for `hash_64_hex` (XXH3 64-bit, as hex) against known test vectors.
 
-    Pinned for the same reason as `TestHash32`: the digest is part of the keys
+    Pinned for the same reason as `TestHash32`. The digest is part of the keys
     stored in Redis and Memcached.
     """
 
@@ -89,8 +89,9 @@ class TestLegacyMd5KeysImportTimeResolution:
     """
     `build_key`'s hash function is resolved once, the first time a key is
     built, and cached for the rest of the process (not per-call), so
-    exercising `TRAFFIK_LEGACY_MD5_KEYS` honestly requires a fresh interpreter:
-    reloading modules in-process wouldn't be representative of how the flag
+    exercising `TRAFFIK_LEGACY_MD5_KEYS` honestly requires a fresh interpreter.
+
+    Reloading modules in-process wouldn't be representative of how the flag
     is actually meant to be set.
     """
 
@@ -124,7 +125,7 @@ class TestLegacyMd5KeysImportTimeResolution:
 
 
 class TestBuildKey:
-    """Tests for build_key, which uses `hash_64_hex` to combine args/kwargs."""
+    """Tests for `build_key`, which uses `hash_64_hex` to combine args/kwargs."""
 
     def test_no_args_returns_wildcard(self):
         assert build_key() == "*"

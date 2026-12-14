@@ -650,7 +650,7 @@ class TestThrottleMiddlewareBasic:
     ) -> None:
         throttle = HTTPThrottle(
             uid=f"case-insensitive-{web_framework.name}",
-            rate=Rate.parse("1/1s"),
+            rate=Rate.parse("1/min"),
             identifier=default_client_identifier,
             registry=ThrottleRegistry(),
         )

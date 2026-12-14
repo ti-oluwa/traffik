@@ -17,6 +17,8 @@ from traffik.throttles.specs import (
 )
 from traffik.throttles.websocket import WebSocketThrottle
 
+pytestmark = [pytest.mark.anyio, pytest.mark.throttle]
+
 
 def test_spec_delimiter_is_pipe() -> None:
     assert SPEC_DELIMITER == "|"

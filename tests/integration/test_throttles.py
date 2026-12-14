@@ -1044,7 +1044,7 @@ class TestWebSocketThrottle:
             async with backend(close_on_exit=True):
                 throttle = WebSocketThrottle(
                     f"ws-throttle-concurrent-{web_framework.name}",
-                    rate="3/1050ms",
+                    rate="3/min",
                     strategy=strategies.TokenBucketStrategy(),
                     registry=ThrottleRegistry(),
                 )

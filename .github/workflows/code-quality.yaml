@@ -15,7 +15,7 @@ concurrency:
 jobs:
   quality:
     name: Code Quality Checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     
     steps:
       - name: Checkout code
@@ -55,7 +55,7 @@ jobs:
 
   type-check:
     name: Type Checking
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     
     steps:
       - name: Checkout code

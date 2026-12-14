@@ -60,7 +60,7 @@ jobs:
   build-sdist:
     name: Build source distribution
     needs: [quality-gate, test-gate]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
@@ -86,7 +86,7 @@ jobs:
   build:
     name: Collect Build Artifacts
     needs: [build-wheels, build-sdist]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
@@ -170,7 +170,7 @@ jobs:
   # Publish to TestPyPI for testing
   publish-testpypi:
     name: Publish to TestPyPI
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: build
     if: >
       github.event_name == 'workflow_dispatch' || 
@@ -247,7 +247,7 @@ jobs:
   # Verify TestPyPI installation
   verify-testpypi:
     name: Verify TestPyPI Installation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: publish-testpypi
     if: needs.publish-testpypi.result == 'success' && needs.publish-testpypi.outputs.published == 'true'
     continue-on-error: true
@@ -297,7 +297,7 @@ jobs:
   # Publish to PyPI (production)
   publish-pypi:
     name: Publish to PyPI
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [build, publish-testpypi]
     if: >
       (github.event_name == 'workflow_dispatch' || 
@@ -381,7 +381,7 @@ jobs:
   # Post-publish verification
   verify-pypi:
     name: Verify PyPI Installation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: publish-pypi
     if: success()
     

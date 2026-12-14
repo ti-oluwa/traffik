@@ -11,7 +11,7 @@ more and more live keys, which a fresh process per iteration design would
 hide entirely.
 
 Each checkpoint's batch is sent as concurrent traffic (real
-sockets, via `httpx2`, gathered concurrently), every request
+sockets, via `httpx(2)`, gathered concurrently), every request
 carries a brand new identity, so both the memory-growth curve and the
 latency-at-scale numbers reflect real concurrent access to a backend
 that's already holding however many keys the previous checkpoints put

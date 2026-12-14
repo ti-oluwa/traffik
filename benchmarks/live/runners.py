@@ -3,10 +3,14 @@ Runs a `HttpScenario`/`WebSocketScenario` plus a running `Server` to return a si
 """
 
 import asyncio
+import sys
 import time
 import typing
 
-import httpx2
+if sys.version_info < (3, 11):
+    import httpx
+else:
+    import httpx2 as httpx
 
 from benchmarks.live import client as live_client
 from benchmarks.scenarios import HttpScenario, WebSocketScenario
@@ -16,7 +20,7 @@ from benchmarks.types import BenchmarkConfig, ScenarioResult
 async def run_http_like_scenario(
     scenario: HttpScenario,
     config: BenchmarkConfig,
-    client: httpx2.AsyncClient,
+    client: httpx.AsyncClient,
     iteration: int,
     path: str = "/test",
 ) -> ScenarioResult:
@@ -26,7 +30,7 @@ async def run_http_like_scenario(
 
     :param scenario: What traffic pattern to send.
     :param config: The active benchmark run configuration.
-    :param client: A real, connected `httpx2.AsyncClient` for the target server.
+    :param client: A real, connected `httpx.AsyncClient` for the target server.
     :param iteration: 1-based iteration number (0 for warmup).
     :param path: Endpoint path to hit for every mode except `"mixed_paths"`
         (which always uses its own declared paths regardless of this
@@ -146,7 +150,7 @@ def pause(waves: typing.Sequence[tuple[int, float]]) -> float:
 
 
 async def send_sequential_with_keys(
-    client: httpx2.AsyncClient,
+    client: httpx.AsyncClient,
     start_index: int,
     count: int,
     key_header: str,

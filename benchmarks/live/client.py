@@ -1,9 +1,13 @@
 import asyncio
 import json
+import sys
 import time
 import typing
 
-import httpx2
+if sys.version_info < (3, 11):
+    import httpx
+else:
+    import httpx2 as httpx
 import websockets
 
 Headers = typing.Optional[dict[str, str]]
@@ -12,7 +16,7 @@ SendResult = tuple[list[float], int, int, int]  # latencies, ok, throttled, erro
 
 def make_http_client(
     base_url: str, concurrency: int = 50, timeout: float = 30.0
-) -> httpx2.AsyncClient:
+) -> httpx.AsyncClient:
     """
     Build a real, connection-pooled async HTTP client for a live server.
 
@@ -21,13 +25,13 @@ def make_http_client(
         aren't artificially bottlenecked on pool limits rather than the
         server itself.
     :param timeout: Per-request timeout in seconds.
-    :return: An unopened `httpx2.AsyncClient` (use as `async with`).
+    :return: An unopened `httpx.AsyncClient` (use as `async with`).
     """
-    limits = httpx2.Limits(
+    limits = httpx.Limits(
         max_connections=max(concurrency * 2, 20),
         max_keepalive_connections=max(concurrency, 20),
     )
-    return httpx2.AsyncClient(
+    return httpx.AsyncClient(
         base_url=base_url,
         timeout=timeout,
         limits=limits,
@@ -36,7 +40,7 @@ def make_http_client(
 
 
 async def make_request(
-    client: httpx2.AsyncClient, path: str, headers: Headers
+    client: httpx.AsyncClient, path: str, headers: Headers
 ) -> tuple[float, int]:
     """
     Send one request and time it.
@@ -69,7 +73,7 @@ def tally(
 
 
 async def send_sequential(
-    client: httpx2.AsyncClient,
+    client: httpx.AsyncClient,
     n: int,
     path: str = "/test",
     headers: Headers = None,
@@ -137,7 +141,7 @@ async def run_closed_loop(n: int, concurrency: int, send: Sender) -> SendResult:
 
 
 async def send_concurrent(
-    client: httpx2.AsyncClient,
+    client: httpx.AsyncClient,
     n: int,
     concurrency: int,
     path: str = "/test",
@@ -171,7 +175,7 @@ async def send_concurrent(
 
 
 async def send_concurrent_unique_keys(
-    client: httpx2.AsyncClient,
+    client: httpx.AsyncClient,
     start_index: int,
     count: int,
     concurrency: int,
@@ -207,7 +211,7 @@ async def send_concurrent_unique_keys(
 
 
 async def send_waves(
-    client: httpx2.AsyncClient,
+    client: httpx.AsyncClient,
     waves: typing.Sequence[tuple[int, float]],
     path: str = "/test",
     headers: Headers = None,

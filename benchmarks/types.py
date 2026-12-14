@@ -92,7 +92,7 @@ class OutputFormat(Enum):
     JSON = auto()
 
 
-@dataclass(slots=True)
+@dataclass
 class ScenarioResult:
     """
     Results from a single scenario run.
@@ -236,7 +236,7 @@ class ScenarioResult:
         return stddev * 1000
 
 
-@dataclass(slots=True)
+@dataclass
 class AggregatedResult:
     """
     Aggregated statistics across multiple iterations of the same scenario.
@@ -440,7 +440,7 @@ class AggregatedResult:
         return statistics.stdev(rps_values)
 
 
-@dataclass(slots=True)
+@dataclass
 class CompareResult:
     """
     Paired traffik/SlowAPI results for the same scenario, run against
@@ -460,7 +460,7 @@ class CompareResult:
     slowapi: AggregatedResult
 
 
-@dataclass(slots=True)
+@dataclass
 class ScaleCheckpoint:
     """
     One measurement point in a `scale` run. The state of the world after
@@ -499,7 +499,7 @@ class ScaleCheckpoint:
     errors: int
 
 
-@dataclass(slots=True)
+@dataclass
 class ScaleResult:
     """
     Full output of a `scale` run. Contains memory and latency measured as the
@@ -519,7 +519,7 @@ class ScaleResult:
     checkpoints: list[ScaleCheckpoint]
 
 
-@dataclass(slots=True)
+@dataclass
 class BenchmarkConfig:
     """
     Global configuration for a benchmark run.
@@ -562,7 +562,7 @@ class BenchmarkConfig:
     lock_contention_threshold: typing.Optional[int] = None
 
 
-@dataclass(slots=True)
+@dataclass
 class SweepPoint:
     """
     One measured point of a load sweep.
@@ -582,7 +582,7 @@ class SweepPoint:
     result: AggregatedResult
 
 
-@dataclass(slots=True)
+@dataclass
 class SweepResult:
     """
     A load sweep: the same workload at increasing concurrency.

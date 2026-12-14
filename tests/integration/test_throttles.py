@@ -4,12 +4,18 @@ Tests for core `HTTPThrottle`/`WebSocketThrottle` behavior: initialization, enab
 """
 
 import asyncio
+import sys
 import typing
 from itertools import repeat
 
 import anyio
 import pytest
-from httpx2 import Response
+
+if sys.version_info < (3, 11):
+    from httpx import Response
+else:
+    from httpx2 import Response
+
 from starlette.exceptions import HTTPException
 from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse
@@ -163,7 +169,7 @@ class TestThrottleBasic:
         )
 
         async def dynamic_rate(
-            connection: HTTPConnection, context: dict[str, typing.Any] | None
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
         ):
             return Rate.parse("50/min")
 
@@ -198,7 +204,7 @@ class TestThrottleBasic:
         )
 
         async def dynamic_cost(
-            connection: HTTPConnection, context: dict[str, typing.Any] | None
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
         ):
             return 5
 
@@ -288,7 +294,7 @@ class TestThrottleBasic:
 class TestConnectionIdentifierContext:
     """
     Tests for `ConnectionIdentifier` supporting both the legacy `(connection)`
-    form and the new context-aware `(connection, context: dict[str, typing.Any] | None)` form.
+    form and the new context-aware `(connection, context: typing.Optional[dict[str, typing.Any]])` form.
     """
 
     async def test_legacy_one_arg_identifier_still_works(
@@ -330,7 +336,7 @@ class TestConnectionIdentifierContext:
         received_contexts = []
 
         async def context_identifier(
-            connection: HTTPConnection, context: dict[str, typing.Any] | None
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
         ) -> str:
             received_contexts.append(dict(context) if context else context)
             tenant = context.get("tenant") if context else None
@@ -386,13 +392,13 @@ class TestConnectionIdentifierContext:
         seen: dict = {}
 
         async def context_identifier(
-            connection: HTTPConnection, context: dict[str, typing.Any] | None
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
         ) -> str:
             seen.update(context or {})
             return "x"
 
         async def rate_func(
-            connection: HTTPConnection, context: dict[str, typing.Any] | None
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
         ) -> Rate:
             seen["rate_saw_scope"] = context.get("scope") if context else None
             return Rate.parse("10/min")
@@ -434,7 +440,7 @@ class TestConnectionIdentifierContext:
             return "one"
 
         async def two_args(
-            connection: HTTPConnection, context: dict[str, typing.Any] | None
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
         ) -> str:
             two_args_calls.append((connection, context))
             return "two"
@@ -481,7 +487,7 @@ class TestConnectionIdentifierContext:
         import inspect
 
         async def context_identifier(
-            connection: HTTPConnection, context: dict[str, typing.Any] | None
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
         ) -> str:
             return "x"
 

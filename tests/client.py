@@ -1,7 +1,7 @@
 """
 Async test client for ASGI applications.
 
-HTTP is handled by an internal `httpx2.AsyncClient` over `ASGITransport`with
+HTTP is handled by an internal `httpx.AsyncClient` over `ASGITransport`with
 async `get`/`post`/`put`/`patch`/`delete`/`head`/`options`, all going through
 `request()` underneath, same as `httpx` itself.
 
@@ -14,10 +14,15 @@ against the same app instance and share the same ASGI *lifespan* (startup on
 import asyncio
 import json
 import logging
+import sys
 import typing
 from urllib.parse import unquote, urljoin, urlsplit
 
-from httpx2 import ASGITransport, AsyncClient, Response
+if sys.version_info < (3, 11):
+    from httpx import ASGITransport, AsyncClient, Response
+else:
+    from httpx2 import ASGITransport, AsyncClient, Response
+
 from starlette.types import ASGIApp, Message, Scope
 from starlette.websockets import WebSocketDisconnect
 from typing_extensions import Self
@@ -259,7 +264,7 @@ class AsyncTestClient:
     Asynchronous test client for ASGI applications.
 
     HTTP requests (`get`/`post`/`put`/`patch`/`delete`/`head`/`options`, are
-    routed through `request()`), backed by `httpx2.AsyncClient`
+    routed through `request()`), backed by `httpx.AsyncClient`
     over `ASGITransport`.
 
     WebSocket connections use `websocket_connect()` backed by `AsyncWebSocketTestSession`.
@@ -316,10 +321,10 @@ class AsyncTestClient:
 
         :param method: The HTTP method (e.g. "GET", "POST").
         :param url: The URL to request. May be relative to `base_url`.
-        :param kwargs: Any other keyword arguments `httpx2.AsyncClient.request`
+        :param kwargs: Any other keyword arguments `httpx.AsyncClient.request`
             accepts (`params`, `json`, `data`, `content`, `files`, `headers`,
             `cookies`, `auth`, `follow_redirects`, `timeout`, ...).
-        :return: The `httpx2.Response`.
+        :return: The `httpx.Response`.
         """
         return await self._http_client.request(method, url, **kwargs)
 

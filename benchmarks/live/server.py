@@ -20,8 +20,10 @@ import typing
 from collections import deque
 from dataclasses import dataclass, field
 
-import httpx2
-
+if sys.version_info < (3, 11):
+    import httpx
+else:
+    import httpx2 as httpx
 from benchmarks.live.ports import get_free_port
 
 HEALTH_PATH = "/__bench__/health"
@@ -71,11 +73,11 @@ class Server:
         """Last few lines of the process's stderr, for failure diagnostics."""
         return "".join(list(self._stderr_tail)[-STDERR_TAIL_LINES:])
 
-    async def reset(self, client: httpx2.AsyncClient) -> None:
+    async def reset(self, client: httpx.AsyncClient) -> None:
         """
         Ask the app to reset its throttle backend state via its admin route.
 
-        :param client: An `httpx2.AsyncClient` already pointed at this server.
+        :param client: An `httpx.AsyncClient` already pointed at this server.
         """
         response = await client.post(RESET_PATH)
         response.raise_for_status()
@@ -188,7 +190,7 @@ async def wait_until_ready(server: Server, timeout: float) -> None:
     deadline = asyncio.get_running_loop().time() + timeout
     delay = 0.05
 
-    async with httpx2.AsyncClient(timeout=1.0) as probe:
+    async with httpx.AsyncClient(timeout=1.0) as probe:
         while True:
             if server.process.returncode is not None:
                 raise ServerStartupError(
@@ -200,7 +202,7 @@ async def wait_until_ready(server: Server, timeout: float) -> None:
                 response = await probe.get(f"{server.base_url}{HEALTH_PATH}")
                 if response.status_code == 200:
                     return
-            except httpx2.TransportError:
+            except httpx.TransportError:
                 pass
 
             if asyncio.get_running_loop().time() >= deadline:

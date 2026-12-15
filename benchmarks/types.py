@@ -1,8 +1,28 @@
+import math
 import platform
 import statistics
 import typing
 from dataclasses import dataclass
 from enum import Enum, auto
+
+
+def percentile(sorted_values: typing.Sequence[float], fraction: float) -> float:
+    """
+    Nearest-rank percentile of already-sorted values.
+
+    The value at rank `ceil(fraction * n)`: the smallest value that at least
+    `fraction` of the samples are at or below. Indexing with `int(fraction * n)`
+    instead picks the sample one rank too high, which makes P99 the maximum for
+    any run of 100 samples or fewer.
+
+    :param sorted_values: Values in ascending order.
+    :param fraction: Percentile as a fraction, e.g. `0.99`.
+    :return: The percentile value, or `0.0` if there are no values.
+    """
+    if not sorted_values:
+        return 0.0
+    rank = math.ceil(fraction * len(sorted_values))
+    return sorted_values[min(max(rank, 1), len(sorted_values)) - 1]
 
 
 class BackendKind(Enum):
@@ -72,7 +92,7 @@ class OutputFormat(Enum):
     JSON = auto()
 
 
-@dataclass(slots=True)
+@dataclass
 class ScenarioResult:
     """
     Results from a single scenario run.
@@ -84,9 +104,14 @@ class ScenarioResult:
     :param successful_requests: Requests that received HTTP 200 / WS ok response.
     :param throttled_requests: Requests that received HTTP 429 / WS rate_limit response.
     :param error_requests: Requests that received any other status code or raised an exception.
-    :param total_time_seconds: Wall-clock seconds for the entire scenario run.
+    :param total_time_seconds: Wall-clock seconds for the entire scenario run,
+        including any intentional pauses.
     :param latencies_seconds: Per-request latency in seconds, same length as total_requests.
     :param iteration: Which iteration number this result belongs to (1-based).
+    :param paused_seconds: Seconds the scenario spent deliberately sleeping
+        (between waves, between the halves of a split run). Excluded from
+        `requests_per_second` so paced scenarios don't report the sleep as
+        slowness.
     """
 
     scenario_name: str
@@ -99,17 +124,32 @@ class ScenarioResult:
     total_time_seconds: float
     latencies_seconds: list[float]
     iteration: int
+    paused_seconds: float = 0.0
+
+    @property
+    def active_seconds(self) -> float:
+        """
+        Wall-clock seconds spent actually sending traffic, excluding
+        intentional pauses.
+
+        :return: `total_time_seconds - paused_seconds`, never below zero.
+        """
+        return max(self.total_time_seconds - self.paused_seconds, 0.0)
 
     @property
     def requests_per_second(self) -> float:
         """
         Requests per second throughput.
 
-        :return: Requests per second or 0.0 if total_time_seconds is zero.
+        :return: Answered requests (allowed plus throttled) per second over
+            `active_seconds` (intentional pauses excluded), or 0.0 if that is
+            zero. Failed requests are not counted: an implementation that
+            fails fast must not look faster for it.
         """
-        if self.total_time_seconds == 0:
+        active = self.active_seconds
+        if active == 0:
             return 0.0
-        return self.total_requests / self.total_time_seconds
+        return (self.successful_requests + self.throttled_requests) / active
 
     @property
     def success_rate(self) -> float:
@@ -151,11 +191,7 @@ class ScenarioResult:
 
         :return: P50 latency in ms or 0.0 if empty.
         """
-        if not self.latencies_seconds:
-            return 0.0
-        sorted_latencies = sorted(self.latencies_seconds)
-        median = statistics.median(sorted_latencies)
-        return median * 1000
+        return percentile(sorted(self.latencies_seconds), 0.5) * 1000
 
     @property
     def p95_ms(self) -> float:
@@ -164,11 +200,7 @@ class ScenarioResult:
 
         :return: P95 latency in ms or 0.0 if empty.
         """
-        if not self.latencies_seconds:
-            return 0.0
-        sorted_latencies = sorted(self.latencies_seconds)
-        index = int(len(sorted_latencies) * 0.95)
-        return sorted_latencies[index] * 1000
+        return percentile(sorted(self.latencies_seconds), 0.95) * 1000
 
     @property
     def p99_ms(self) -> float:
@@ -177,11 +209,7 @@ class ScenarioResult:
 
         :return: P99 latency in ms or 0.0 if empty.
         """
-        if not self.latencies_seconds:
-            return 0.0
-        sorted_latencies = sorted(self.latencies_seconds)
-        index = int(len(sorted_latencies) * 0.99)
-        return sorted_latencies[index] * 1000
+        return percentile(sorted(self.latencies_seconds), 0.99) * 1000
 
     @property
     def mean_ms(self) -> float:
@@ -208,7 +236,7 @@ class ScenarioResult:
         return stddev * 1000
 
 
-@dataclass(slots=True)
+@dataclass
 class AggregatedResult:
     """
     Aggregated statistics across multiple iterations of the same scenario.
@@ -293,6 +321,60 @@ class AggregatedResult:
         return sorted_latencies[index] * 1000
 
     @property
+    def p999_ms(self) -> float:
+        """
+        99.9th percentile latency in milliseconds across all combined latencies.
+
+        Only meaningful with roughly 1,000+ samples (see `sample_count`);
+        below that it is effectively the maximum.
+
+        :return: P99.9 in ms or 0.0 if no latencies.
+        """
+        all_latencies = []
+        for result in self.results:
+            all_latencies.extend(result.latencies_seconds)
+        return percentile(sorted(all_latencies), 0.999) * 1000
+
+    @property
+    def sample_count(self) -> int:
+        """
+        Number of latency samples pooled across all iterations.
+
+        :return: Total recorded latencies.
+        """
+        return sum(len(result.latencies_seconds) for result in self.results)
+
+    @property
+    def mean_allowed_rps(self) -> float:
+        """
+        Mean rate of requests the throttle allowed (HTTP 200), per second of
+        active time, across iterations.
+
+        :return: Mean allowed requests/sec or 0.0.
+        """
+        rates = [
+            result.successful_requests / result.active_seconds
+            for result in self.results
+            if result.active_seconds
+        ]
+        return statistics.mean(rates) if rates else 0.0
+
+    @property
+    def mean_throttled_rps(self) -> float:
+        """
+        Mean rate of requests the throttle rejected (HTTP 429), per second of
+        active time, across iterations.
+
+        :return: Mean rejected requests/sec or 0.0.
+        """
+        rates = [
+            result.throttled_requests / result.active_seconds
+            for result in self.results
+            if result.active_seconds
+        ]
+        return statistics.mean(rates) if rates else 0.0
+
+    @property
     def mean_ms(self) -> float:
         """
         Mean latency in milliseconds across all combined latencies.
@@ -358,7 +440,7 @@ class AggregatedResult:
         return statistics.stdev(rps_values)
 
 
-@dataclass(slots=True)
+@dataclass
 class CompareResult:
     """
     Paired traffik/SlowAPI results for the same scenario, run against
@@ -378,7 +460,7 @@ class CompareResult:
     slowapi: AggregatedResult
 
 
-@dataclass(slots=True)
+@dataclass
 class ScaleCheckpoint:
     """
     One measurement point in a `scale` run. The state of the world after
@@ -417,7 +499,7 @@ class ScaleCheckpoint:
     errors: int
 
 
-@dataclass(slots=True)
+@dataclass
 class ScaleResult:
     """
     Full output of a `scale` run. Contains memory and latency measured as the
@@ -437,7 +519,7 @@ class ScaleResult:
     checkpoints: list[ScaleCheckpoint]
 
 
-@dataclass(slots=True)
+@dataclass
 class BenchmarkConfig:
     """
     Global configuration for a benchmark run.
@@ -457,6 +539,12 @@ class BenchmarkConfig:
         target app. `1` spawns a single `uvicorn` process. `>1` spawns
         `gunicorn` with `--preload` and the `fork` start method, actually
         forking that many worker processes rather than simulating them.
+    :param lock_contention_threshold: Passed to the networked backends
+        (Redis, Memcached) as `lock_contention_threshold`, the number of
+        local waiters on one lock name before the process-local contention
+        gate starts serializing them. `None` keeps the backend default. A
+        very large value effectively disables the gate (used by `--no-gate`
+        to measure what it buys). Ignored by the in-process backends.
     """
 
     backend_kind: str = "inmemory"
@@ -471,3 +559,47 @@ class BenchmarkConfig:
     shards: int = 32
     multiprocess_max_keys: int = 65536
     workers: int = 1
+    lock_contention_threshold: typing.Optional[int] = None
+
+
+@dataclass
+class SweepPoint:
+    """
+    One measured point of a load sweep.
+
+    :param series: Which implementation produced it, e.g. `"traffik"`,
+        `"SlowAPI"` or `"traffik (no gate)"`.
+    :param distribution: `"hot"` (every request shares one key) or `"many"`
+        (no two in-flight requests share a key).
+    :param concurrency: Requests kept in flight (a closed loop: each client
+        waits for its response before sending the next request).
+    :param result: Aggregated result across the point's iterations.
+    """
+
+    series: str
+    distribution: str
+    concurrency: int
+    result: AggregatedResult
+
+
+@dataclass
+class SweepResult:
+    """
+    A load sweep: the same workload at increasing concurrency.
+
+    :param backend_kind: Backend the throttles used.
+    :param strategy_kind: Strategy the throttles used.
+    :param workers: Server worker processes.
+    :param rate: The rate limit used. It should be far above the offered
+        load, so every request is allowed and the sweep measures contention,
+        not rejection.
+    :param requests_per_iteration: Requests sent per point per iteration.
+    :param points: Every measured point.
+    """
+
+    backend_kind: str
+    strategy_kind: str
+    workers: int
+    rate: str
+    requests_per_iteration: int
+    points: list[SweepPoint]

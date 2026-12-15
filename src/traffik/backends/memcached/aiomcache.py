@@ -4,14 +4,16 @@ import asyncio
 import functools
 import logging
 import math
+import sys
 import typing
-import zlib
 from time import monotonic
 from types import TracebackType
 
 import aiomcache
 from aiomcache.exceptions import ClientException
+from aiomcache.pool import Connection, MemcachePool
 
+from traffik._hash import hash_32
 from traffik._locks import _GatedNamedLock, _NamedGateRegistry, get_token
 from traffik.backends.base import ThrottleBackend
 from traffik.backends.memcached._utils import _parse_memcached_url
@@ -34,7 +36,7 @@ from traffik.typing import (
 logger = logging.getLogger(__name__)
 
 
-def _on_error_return(
+def _on_error(
     func: typing.Callable[P, typing.Awaitable[R]],
     return_value: typing.Optional[T] = None,
     predicate: typing.Optional[typing.Callable[[Exception], bool]] = None,
@@ -66,26 +68,26 @@ def _on_error_return(
     return wrapper
 
 
-def _wrap_methods_with_on_error_return(
+def _wrap_methods_on_error(
     obj: typing.Any,
     methods: typing.Iterable[str],
     return_value: typing.Optional[T] = None,
     predicate: typing.Optional[typing.Callable[[Exception], bool]] = None,
 ) -> None:
     """
-    Wrap specified methods of the object with `_on_error_return` decorator.
+    Wrap specified methods of the object with `_on_error` decorator.
 
     :param obj: Object whose methods to wrap.
     :param methods: Iterable of method names to wrap.
     :param return_value: Value to return on exception (default None).
     :param predicate: Optional callable to check if the exception should be suppressed.
-        See `_on_error_return` for details.
+        See `_on_error` for details.
     """
     for method_name in methods:
         if hasattr(obj, method_name):
-            original_method = getattr(obj, method_name)
-            wrapped_method = _on_error_return(
-                original_method,
+            method = getattr(obj, method_name)
+            wrapped_method = _on_error(
+                method,
                 return_value=return_value,
                 predicate=predicate,
             )
@@ -150,7 +152,7 @@ class _AsyncMemcachedLock:
         self._client = client
         self._ttl = math.ceil(ttl) if ttl is not None else 0
         self._owner: typing.Optional[asyncio.Task[typing.Any]] = None
-        self._token: typing.Optional[str] = None
+        self._token: typing.Optional[bytes] = None
         self._reentry_count = 0
         self._reentrant = reentrant
         self._max_spins_before_backoff = max_spins_before_backoff
@@ -196,7 +198,7 @@ class _AsyncMemcachedLock:
         # we generate our own unique token per acquisition attempt.
         # This helps prevent the "stale lock" problem but only
         # per process, not cross-process if clocks are skewed across processes.
-        token = get_token()
+        token = get_token().encode("utf-8")
         start = monotonic()
         attempts = 0
         max_spins = self._max_spins_before_backoff
@@ -208,7 +210,7 @@ class _AsyncMemcachedLock:
             try:
                 added = await self._client.add(
                     self._name_bytes,
-                    token.encode("utf-8"),
+                    token,
                     exptime=self._ttl,
                 )
             except ClientException as exc:
@@ -263,10 +265,25 @@ class _AsyncMemcachedLock:
         name_bytes = self._name_bytes
         token = self._token
         try:
-            # Ensure we only release/delete if we own the lock (token matches)
-            item = await self._client.get(name_bytes)
-            if item is not None and item.decode("utf-8") == token:
-                await self._client.delete(name_bytes)
+            # Using `gets()` + `cas()` avoids the race that a plain `get()` then
+            # `delete()` leaves open (TOCTOU). If the key expired and someone else
+            # re-acquired it between our read and our delete, a bare delete
+            # would remove their active lock. `cas()` only succeeds if the
+            # key's value has not changed since our `gets()` read, so a
+            # concurrent re-acquisition is detected.
+            # Re-applying our own token via CAS (rather than deleting
+            # directly) also keeps the original TTL as a safety net if the
+            # follow-up delete below fails for some other reason.
+            value, cas_token = await self._client.gets(name_bytes)
+            if value is not None and value == token:
+                assert cas_token is not None
+                reaffirmed = await self._client.cas(
+                    name_bytes, value, cas_token, exptime=self._ttl
+                )
+                if reaffirmed:
+                    await self._client.delete(name_bytes)
+                elif logger.isEnabledFor(logging.WARNING):
+                    logger.warning("Lock '%s' expired or stolen.\n", self._name)
             else:
                 if logger.isEnabledFor(logging.WARNING):
                     logger.warning("Lock '%s' expired or stolen.\n", self._name)
@@ -296,11 +313,83 @@ class _AsyncMemcachedLock:
         await self.release()
 
 
+# Strong references to in-flight replacement tasks, so they aren't garbage
+# collected mid-connect.
+_replacement_tasks: set[asyncio.Task[None]] = set()
+
+
+class _CancellationSafePool(MemcachePool):
+    """
+    `MemcachePool` that never recycles a connection released mid-cancellation.
+
+    `aiomcache` sends a request, then awaits its reply. If the awaiting task is
+    cancelled in between (a client disconnect, a request timeout, a server
+    shutdown), the reply is still on its way, but `aiomcache`'s `acquire` wrapper
+    only discards the connection for `Exception`, and `asyncio.CancelledError`
+    is a `BaseException`. The connection goes back to the pool with that reply
+    unread, and the next command on it reads the previous command's reply as
+    its own: a `get` returns the wrong value, an `add` reports success it
+    didn't have, every operation after it can be off by one reply, and the
+    pool stays poisoned. Under cancellation this was measured as nearly every
+    read returning a wrong answer.
+
+    `release` is called from a `finally` while the exception is propagating,
+    so `sys.exc_info()` shows whether the operation is being torn down. Any
+    non-`Exception` (cancellation, `KeyboardInterrupt`, `GeneratorExit`)
+    closes the connection instead of recycling it. Closing a connection whose
+    reply had in fact already been read costs only a reconnect.
+
+    Every closed connection is replaced. aiomcache only tops the pool up at the
+    start of `acquire`, so a task already parked on the empty queue is never
+    woken by a connection that is closed instead of returned, and would wait
+    forever once the pool drains. Replacing the connection wakes it.
+    """
+
+    def release(self, conn: Connection) -> None:
+        exc = sys.exc_info()[1]
+        torn_down = exc is not None and not isinstance(exc, Exception)
+        self._in_use.remove(conn)
+        if torn_down or conn.reader.at_eof() or conn.reader.exception() is not None:
+            self._do_close(conn)
+            self._replace_connection_in_background()
+        else:
+            self._pool.put_nowait(conn)
+
+    def _replace_connection_in_background(self) -> None:
+        task = asyncio.get_running_loop().create_task(self._replace_connection())
+        _replacement_tasks.add(task)
+        task.add_done_callback(_replacement_tasks.discard)
+
+    async def _replace_connection(self) -> None:
+        try:
+            conn = await self._create_new_conn()
+        except OSError:
+            # Memcached is unreachable. The next `acquire` retries and raises
+            # its own error for whoever needs a connection.
+            logger.debug(
+                "Failed to replace a closed memcached connection.", exc_info=True
+            )
+            return
+        if conn is not None:
+            self._pool.put_nowait(conn)
+
+
+class _CancellationSafeClient(aiomcache.Client):
+    """`aiomcache.Client` using `_CancellationSafePool`."""
+
+    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
+        super().__init__(*args, **kwargs)
+        # The subclass adds a method and no state, so swapping the class of
+        # the pool the parent just built is safe, and avoids depending on its
+        # private attribute names to rebuild it.
+        self._pool.__class__ = _CancellationSafePool
+
+
 class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
     """
     Memcached-based throttle backend.
 
-    Uses `aiomcache` for async Memcached operations. Does not support multi-node setup.
+    Uses `aiomcache` for Memcached operations. Does not support multi-node setup.
 
     Note: Memcached has a key size limit of 250 bytes.
     """
@@ -413,7 +502,7 @@ class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
         self._named_gate_registry: typing.Optional[_NamedGateRegistry] = None
 
     def _get_tracking_key_for(self, key: str, num_shards: int = 16) -> str:
-        shard = zlib.crc32(key.encode()) % num_shards
+        shard = hash_32(key.encode()) % num_shards
         return f"{self._tracking_key}:{shard}"
 
     def _get_tracking_shard_key(self, shard: int) -> str:
@@ -449,7 +538,7 @@ class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
     async def initialize(self) -> None:
         """Initialize the Memcached connection."""
         if self.connection is None:
-            self.connection = aiomcache.Client(
+            self.connection = _CancellationSafeClient(
                 self.host,
                 self.port,
                 pool_size=self.pool_size,
@@ -458,7 +547,7 @@ class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
             )
             # If key doesn't exist, `incr` & `decr` raises a specific
             # `ClientException`. We catch that and return None instead
-            _wrap_methods_with_on_error_return(
+            _wrap_methods_on_error(
                 self.connection,
                 methods=["incr", "decr"],
                 predicate=lambda exc: b"NOT_FOUND" in str(exc).encode(),
@@ -488,10 +577,9 @@ class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
         """
         Adjust the process-local contention serialization gate threshold at runtime.
 
-        Setting threshold to a very large value (e.g. maxsize)
-        effectively disables the gate.
-        Tasks currently waiting on the gate are unaffected until
-        they complete their current acquire cycle.
+        Setting threshold to a very large value (e.g. maxsize) effectively disables the gate.
+        Tasks currently waiting on the gate are unaffected until they complete their current
+        acquire cycle.
 
         :param threshold: The new contention threshold (must be at least 1).
         """
@@ -552,7 +640,6 @@ class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
         :return: Value as string, or None if not found.
         """
         self._assert_ready()
-
         value = await self.connection.get(key.encode())  # type: ignore[union-attr]
         if value is None:
             return None
@@ -569,7 +656,6 @@ class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
         :param expire: Optional TTL in seconds.
         """
         self._assert_ready()
-
         exptime = int(expire) if expire is not None else 0
         await self.connection.set(  # type: ignore[union-attr]
             key.encode(),
@@ -587,7 +673,6 @@ class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
         :return: True if deleted, False if not found.
         """
         self._assert_ready()
-
         deleted = await self.connection.delete(key.encode())  # type: ignore[union-attr]
         return deleted
 
@@ -602,7 +687,6 @@ class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
         :return: New value after increment.
         """
         self._assert_ready()
-
         # Try to increment existing counter
         encoded_key = key.encode()
         new_value = await self.connection.incr(encoded_key, amount)  # type: ignore[union-attr]
@@ -734,7 +818,7 @@ class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
         if not keys:
             return []
 
-        encoded_keys = [k.encode() for k in keys]
+        encoded_keys = [key.encode() for key in keys]
         values = await self.connection.multi_get(*encoded_keys)  # type: ignore[union-attr]
         results: list[typing.Optional[str]] = []
         for value in values:
@@ -764,7 +848,7 @@ class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
 
         exptime = int(expire) if expire is not None else 0
 
-        async def _set_one(key: str, value: str) -> None:
+        async def set(key: str, value: str) -> None:
             await self.connection.set(  # type: ignore[union-attr]
                 key.encode(),
                 value.encode(),
@@ -773,9 +857,9 @@ class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
             if self.track_keys:
                 await self._track_key(key)
 
-        tasks = [asyncio.create_task(_set_one(k, v)) for k, v in items.items()]
+        tasks = [asyncio.create_task(set(key, value)) for key, value in items.items()]
         try:
-            await asyncio.gather(*tasks)
+            await asyncio.gather(*tasks, return_exceptions=False)
         except Exception:
             # Any exception should cancel any ongoing task.
             for task in tasks:
@@ -788,20 +872,20 @@ class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
         Clear all tracked keys in the namespace.
 
         Note: This only works if `track_keys` was enabled.
-        If not enabled, this is a no-op. If the Memcached server
-        is only used for this backend, consider flushing the entire cache instead.
+        If not enabled, this is a no-op. If the Memcached server is only used for
+        this backend, consider flushing the entire cache instead.
         Override this method as so.
 
         ```python
-        ...
+        class CustomMemcachedBackend(...):
+            ...
 
-
-        async def clear(self) -> None:
-            # Flush entire Memcached cache, if not tracking keys
-            if self.connection is not None and not self.track_keys:
-                await self.connection.flush_all()
-                return
-            await super().clear()
+            async def clear(self) -> None:
+                # Flush entire Memcached cache, if not tracking keys
+                if self.connection is not None and not self.track_keys:
+                    await self.connection.flush_all()
+                    return
+                await super().clear()
         ```
         """
         if not self.track_keys:
@@ -823,12 +907,12 @@ class MemcachedBackend(ThrottleBackend[aiomcache.Client, HTTPConnectionT]):
                 asyncio.create_task(self.connection.delete(key.encode()))  # type: ignore[arg-type,union-attr]
                 for key in keys
             ]
-            results = await asyncio.gather(*tasks, return_exceptions=True)
-            for key, result in zip(keys, results):
-                if isinstance(result, BaseException):
+            errors = await asyncio.gather(*tasks, return_exceptions=True)
+            for key, error in zip(keys, errors):
+                if isinstance(error, BaseException):
                     raise BackendError(
-                        f"Failed to clear key '{key}': {result!s}"
-                    ) from result
+                        f"Failed to clear key '{key}': {error!s}"
+                    ) from error
 
     async def reset(self) -> None:
         """Reset the backend."""

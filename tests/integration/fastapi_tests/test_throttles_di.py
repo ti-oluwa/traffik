@@ -1,12 +1,4 @@
-"""
-FastAPI-only throttle regression tests.
-
-Everything that doesn't actually depend on FastAPI's dependency-injection system
-(`Depends()`, OpenAPI schema generation) now lives in
-`tests/integration/test_throttles.py`, parametrized across both frameworks via
-the `web_framework` fixture. What's left here specifically exercises the
-`Depends(throttle)` / OpenAPI interaction, which Starlette has no equivalent of.
-"""
+"""FastAPI-specific throttle tests."""
 
 import typing
 
@@ -20,10 +12,12 @@ from traffik.decorators.fastapi import throttled
 from traffik.registry import ThrottleRegistry
 from traffik.throttles import HTTPThrottle
 
+pytestmark = [pytest.mark.anyio, pytest.mark.fastapi, pytest.mark.throttle]
+
 
 @pytest.fixture(scope="function")
 def app(inmemory_backend: InMemoryBackend) -> FastAPI:
-    """Lifespan fixture for FastAPI app to ensure proper startup and shutdown."""
+    """Lifespan fixture for `FastAPI` app to ensure proper startup and shutdown."""
     return FastAPI(lifespan=inmemory_backend.lifespan)
 
 
@@ -32,9 +26,6 @@ class ItemModel(BaseModel):
     price: float
 
 
-@pytest.mark.throttle
-@pytest.mark.fastapi
-@pytest.mark.anyio
 class TestThrottlesDepedencyInjection:
     async def test_throttle_with_app_lifespan(self, app: FastAPI) -> None:
         throttle = HTTPThrottle(
@@ -93,7 +84,7 @@ class TestThrottlesDepedencyInjection:
         self, app: FastAPI
     ) -> None:
         """
-        Regression test: Using a throttle as a dependency (via Depends) should not
+        Using a throttle as a dependency (via Depends) should not
         leak its internal parameters (cost, context, etc.) into the OpenAPI schema.
         """
         throttle = HTTPThrottle(
@@ -138,10 +129,10 @@ class TestThrottlesDepedencyInjection:
         self, app: FastAPI
     ) -> None:
         """
-        Regression test: A throttle used as a dependency should not force
-        Body(embed=True) on a Pydantic model parameter.
+        A throttle used as a dependency should not force `Body(embed=True)` on a
+        Pydantic model parameter.
 
-        Previously, when the throttle's __call__ had explicit `cost` and `context`
+        Previously, when the throttle's `__call__` had explicit `cost` and `context`
         kwargs, FastAPI would interpret them as additional body fields, forcing the
         single Pydantic body param to be nested under its name key (embed behavior).
 
@@ -173,7 +164,7 @@ class TestThrottlesDepedencyInjection:
     async def test_throttle_decorator_does_not_force_body_embed(
         self, app: FastAPI
     ) -> None:
-        """Same as above but using the @throttled() FastAPI DI decorator."""
+        """Same as above but using the `@throttled()` FastAPI DI decorator."""
         throttle = HTTPThrottle(
             "test-decorator-body-embed-fa",
             rate="100/s",

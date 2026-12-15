@@ -12,9 +12,9 @@ from traffik.backends.inmemory import InMemoryBackend
 from traffik.backends.multiprocess import MultiProcessInMemoryBackend
 from traffik.exceptions import BackendConnectionError, LockAcquisitionError
 
+pytestmark = pytest.mark.anyio
 
-@pytest.mark.anyio
-@pytest.mark.backend
+
 class TestThrottleBackend:
     async def test_get_key(self, backends: BackendGen) -> None:
         for backend in backends(namespace="generics"):
@@ -132,6 +132,7 @@ class TestThrottleBackend:
 
                 # All results should be unique (atomicity guarantee)
                 assert len(set(results)) == 10
+                assert max(results) == 10
 
                 # Final value should be 10
                 final_value = await backend.get(key)
@@ -332,7 +333,7 @@ class TestThrottleBackend:
                 assert await backend.get(key2) == "expvalue2"
 
                 # Wait for expiration
-                await asyncio.sleep(1.5)
+                await asyncio.sleep(1.2)
 
                 # Values should be expired
                 assert await backend.get(key1) is None
@@ -346,7 +347,7 @@ class TestThrottleBackend:
                 await backend.multi_set({})
 
     async def test_multi_set_overwrite(self, backends: BackendGen) -> None:
-        """Test that multi_set overwrites existing keys."""
+        """Test that `multi_set` overwrites existing keys."""
         for backend in backends(namespace="set_multi_overwrite_test"):
             async with backend(close_on_exit=True):
                 key1 = backend.get_key("overkey1")
@@ -356,7 +357,7 @@ class TestThrottleBackend:
                 await backend.set(key1, "old1")
                 await backend.set(key2, "old2")
 
-                # Overwrite with multi_set
+                # Overwrite with `multi_set`
                 await backend.multi_set(
                     {
                         key1: "new1",
@@ -371,14 +372,14 @@ class TestThrottleBackend:
     async def test_multi_set_and_multi_get_roundtrip(
         self, backends: BackendGen
     ) -> None:
-        """Test that multi_set values can be retrieved with multi_get."""
+        """Test that `multi_set` values can be retrieved with multi_get."""
         for backend in backends(namespace="set_get_roundtrip_test"):
             async with backend(close_on_exit=True):
                 key1 = backend.get_key("rtkey1")
                 key2 = backend.get_key("rtkey2")
                 key3 = backend.get_key("rtkey3")
 
-                # Set using multi_set
+                # Set using `multi_set`
                 await backend.multi_set(
                     {
                         key1: "rtvalue1",
@@ -583,21 +584,21 @@ class TestThrottleBackend:
 
         # **Quick Note:**
         # `MultiProcessInMemoryBackend`'s locking is done via `multiprocessing.
-        # Semaphore` objects created in `__init__`. those are only shared with
-        # *inherited* references (fork, or literally the same Python object),
+        # Semaphore` objects created in `__init__`. Those are only shared with
+        # inherited references (fork, or literally the same Python object),
         # not by name. So it must be a single shared instance across all
         # threads below, or each thread's independently-constructed instance
-        # gets its own unrelated set of semaphores and the "lock" never
+        # gets its own unrelated set of semaphores and the lock never
         # actually contends across threads at all.
         #
-        # Redis/Memcached backends are the opposite: their mutual exclusion is
+        # Redis/Memcached backends are the opposite. Their mutual exclusion is
         # enforced server-side, not by which Python object you're holding, so
         # sharing isn't needed for correctness. Counterintuitively, it actively breaks them.
         # Their connection pools bind internal asyncio state (Futures,
         # contextvars) to whichever event loop creates them, so sharing one
         # instance across threads with independent event loops fails with
-        # "Future attached to a different loop" / contextvar `Token` errors.
-        # These are constructed fresh inside `thread_worker` instead.
+        # "Future attached to a different loop" or contextvar `Token` errors.
+        # Hence, these are constructed fresh inside `thread_worker` instead.
         all_backends = list(
             backends(namespace="lock_multithread_test", exclude=InMemoryBackend)
         )
@@ -772,7 +773,9 @@ class TestThrottleBackend:
         assert len(errors) > 0, "Expected timeout errors with short `blocking_timeout`"
         # Verify at least some contain timeout errors
         timeout_errors = [
-            e for _, e in errors if "timeout" in e.lower() or "lock" in e.lower()
+            error
+            for _, error in errors
+            if "timeout" in error.lower() or "lock" in error.lower()
         ]
         assert len(timeout_errors) > 0, f"Expected timeout errors, got: {errors}"
 
@@ -817,7 +820,9 @@ class TestThrottleBackend:
         # Should have timeout errors (non-blocking locks fail when already held)
         assert len(errors) > 0, "Expected timeout errors with non-blocking locks"
         timeout_errors = [
-            e for _, e in errors if "timeout" in e.lower() or "lock" in e.lower()
+            error
+            for _, error in errors
+            if "timeout" in error.lower() or "lock" in error.lower()
         ]
         assert len(timeout_errors) > 0, f"Expected timeout errors, got: {errors}"
 
@@ -829,7 +834,7 @@ class TestThrottleBackend:
                 await backend.delete(key)
 
     async def test_increment_with_ttl_expiration(self, backends: BackendGen) -> None:
-        """Test that increment_with_ttl properly expires keys."""
+        """Test that `increment_with_ttl` properly expires keys."""
         for backend in backends(namespace="increment_ttl_expire_test"):
             async with backend(close_on_exit=True):
                 key = backend.get_key("expiring_counter")
@@ -955,6 +960,6 @@ class TestThrottleBackend:
                 with pytest.raises(BackendConnectionError):
                     await backend.get(key)
 
-                # Re-initialize backend and confirm data does not exists any more due to the non-persistence of inner_context2
+                # Re-initialize backend and confirm data does not exists any more due to the non-persistence of `inner_context2`
                 await backend.initialize()
                 assert await backend.get(key) is None

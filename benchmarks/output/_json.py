@@ -4,12 +4,12 @@ import platform
 import sys
 import typing
 
-from benchmarks.types import AggregatedResult, CompareResult, ScaleResult
+from benchmarks.types import AggregatedResult, CompareResult, ScaleResult, SweepResult
 
 
 def result_to_dict(result: AggregatedResult) -> dict:
     """
-    Serialize an AggregatedResult to a plain dict suitable for JSON output.
+    Serialize an `AggregatedResult` to a plain dict suitable for JSON output.
 
     :param result: The aggregated result to serialize.
     :return: A dict with all computed properties included.
@@ -24,7 +24,11 @@ def result_to_dict(result: AggregatedResult) -> dict:
         "p50_ms": result.p50_ms,
         "p95_ms": result.p95_ms,
         "p99_ms": result.p99_ms,
+        "p999_ms": result.p999_ms,
+        "sample_count": result.sample_count,
         "mean_ms": result.mean_ms,
+        "mean_allowed_rps": result.mean_allowed_rps,
+        "mean_throttled_rps": result.mean_throttled_rps,
         "success_rate": result.success_rate,
         "throttle_rate": result.throttle_rate,
         "error_rate": result.error_rate,
@@ -34,7 +38,7 @@ def result_to_dict(result: AggregatedResult) -> dict:
 
 def compare_result_to_dict(result: CompareResult) -> dict:
     """
-    Serialize a CompareResult to a plain dict suitable for JSON output.
+    Serialize a `CompareResult` to a plain dict suitable for JSON output.
 
     :param result: The paired traffik/SlowAPI result to serialize.
     :return: A dict with both sides' full aggregated results plus the
@@ -56,7 +60,7 @@ def compare_result_to_dict(result: CompareResult) -> dict:
 
 def scale_result_to_dict(result: ScaleResult) -> dict:
     """
-    Serialize a ScaleResult to a plain dict suitable for JSON output.
+    Serialize a `ScaleResult` to a plain dict suitable for JSON output.
 
     :param result: The scale run result to serialize.
     :return: A dict with backend/strategy/worker metadata and every checkpoint.
@@ -144,3 +148,42 @@ def print_scale_json(
         "result": scale_result_to_dict(result),
     }
     print(json.dumps(output, indent=2))
+
+
+def sweep_result_to_dict(result: SweepResult) -> dict:
+    """
+    Serialize a `SweepResult` to a plain dict suitable for JSON output.
+
+    :param result: The sweep to serialize.
+    :return: A dict with the sweep's settings and every measured point.
+    """
+    return {
+        "backend_kind": result.backend_kind,
+        "strategy_kind": result.strategy_kind,
+        "workers": result.workers,
+        "rate": result.rate,
+        "requests_per_iteration": result.requests_per_iteration,
+        "points": [
+            {
+                "series": point.series,
+                "distribution": point.distribution,
+                "concurrency": point.concurrency,
+                **result_to_dict(point.result),
+            }
+            for point in result.points
+        ],
+    }
+
+
+def print_sweep_json(
+    result: SweepResult,
+    meta: typing.Optional[dict[str, typing.Any]] = None,
+) -> None:
+    """
+    Print `sweep` results as a JSON object to stdout.
+
+    :param result: The sweep to serialize.
+    :param meta: Optional metadata dict to include.
+    """
+    meta = {**default_meta(), **(meta or {})}
+    print(json.dumps({"meta": meta, "result": sweep_result_to_dict(result)}, indent=2))

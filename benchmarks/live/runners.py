@@ -1,11 +1,16 @@
 """
-Turns one `HttpScenario`/`WebSocketScenario` plus a running `Server` into a single `ScenarioResult`.
+Runs a `HttpScenario`/`WebSocketScenario` plus a running `Server` to return a single `ScenarioResult`.
 """
 
 import asyncio
+import sys
 import time
+import typing
 
-import httpx2
+if sys.version_info < (3, 11):
+    import httpx
+else:
+    import httpx2 as httpx
 
 from benchmarks.live import client as live_client
 from benchmarks.scenarios import HttpScenario, WebSocketScenario
@@ -15,7 +20,7 @@ from benchmarks.types import BenchmarkConfig, ScenarioResult
 async def run_http_like_scenario(
     scenario: HttpScenario,
     config: BenchmarkConfig,
-    client: httpx2.AsyncClient,
+    client: httpx.AsyncClient,
     iteration: int,
     path: str = "/test",
 ) -> ScenarioResult:
@@ -25,7 +30,7 @@ async def run_http_like_scenario(
 
     :param scenario: What traffic pattern to send.
     :param config: The active benchmark run configuration.
-    :param client: A real, connected `httpx2.AsyncClient` for the target server.
+    :param client: A real, connected `httpx.AsyncClient` for the target server.
     :param iteration: 1-based iteration number (0 for warmup).
     :param path: Endpoint path to hit for every mode except `"mixed_paths"`
         (which always uses its own declared paths regardless of this
@@ -35,6 +40,7 @@ async def run_http_like_scenario(
     :return: The resulting `ScenarioResult`.
     """
     start_time = time.perf_counter()
+    paused_seconds = 0.0
 
     if scenario.mode == "sequential":
         latencies, successful, throttled, errors = await live_client.send_sequential(
@@ -53,15 +59,16 @@ async def run_http_like_scenario(
         latencies, successful, throttled, errors = await live_client.send_waves(
             client, waves=scenario.waves, path=path, headers=scenario.headers
         )
-    elif scenario.mode == "unique_keys_batched":
+        paused_seconds = pause(scenario.waves)
+    elif scenario.mode == "unique_keys_concurrent":
         key_mod = (
             config.concurrency if scenario.key_mod_is_concurrency else scenario.key_mod
         )
-        batch_size = scenario.batch_size or config.concurrency
+        in_flight = scenario.in_flight or config.concurrency
         latencies, successful, throttled, errors = await live_client.send_concurrent(
             client,
             n=scenario.total_requests,
-            concurrency=batch_size,
+            concurrency=in_flight,
             path=path,
             headers=scenario.headers,
             key_header=scenario.key_header,
@@ -94,16 +101,17 @@ async def run_http_like_scenario(
 
             if start_idx == 0 and scenario.extra_sleep_seconds:
                 await asyncio.sleep(scenario.extra_sleep_seconds)
+                paused_seconds += scenario.extra_sleep_seconds
     elif scenario.mode == "mixed_paths":
         assert scenario.mixed_paths is not None
         latencies, successful, throttled, errors = [], 0, 0, 0
-        for path, count in scenario.mixed_paths:
+        for route, count in scenario.mixed_paths:
             (
                 batch_latencies,
                 batch_ok,
                 batch_throttled,
                 batch_errors,
-            ) = await live_client.send_sequential(client, n=count, path=path)
+            ) = await live_client.send_sequential(client, n=count, path=route)
             latencies.extend(batch_latencies)
             successful += batch_ok
             throttled += batch_throttled
@@ -124,11 +132,25 @@ async def run_http_like_scenario(
         total_time_seconds=total_time,
         latencies_seconds=latencies,
         iteration=iteration,
+        paused_seconds=paused_seconds,
     )
 
 
+def pause(waves: typing.Sequence[tuple[int, float]]) -> float:
+    """
+    Seconds a `waves` run sleeps between its bursts.
+
+    The sleep after the final wave is never taken (the client skips it), so
+    it is not counted.
+
+    :param waves: `[(requests_in_wave, seconds_to_sleep_after), ...]`.
+    :return: Total intentional sleep time.
+    """
+    return sum(sleep_after for _, sleep_after in waves[:-1])
+
+
 async def send_sequential_with_keys(
-    client: httpx2.AsyncClient,
+    client: httpx.AsyncClient,
     start_index: int,
     count: int,
     key_header: str,
@@ -168,6 +190,7 @@ async def run_websocket_scenario(
     :return: The resulting `ScenarioResult`.
     """
     start_time = time.perf_counter()
+    paused_seconds = 0.0
 
     if scenario.mode == "sequential":
         latencies, successful, throttled = await live_client.ws_send_messages(
@@ -180,6 +203,7 @@ async def run_websocket_scenario(
             ws_url, waves=scenario.waves
         )
         total_requests = sum(count for count, _ in scenario.waves)
+        paused_seconds = pause(scenario.waves)
     elif scenario.mode == "concurrent_connections":
         latencies, successful, throttled = await live_client.ws_concurrent_connections(
             ws_url,
@@ -203,4 +227,5 @@ async def run_websocket_scenario(
         total_time_seconds=total_time,
         latencies_seconds=latencies,
         iteration=iteration,
+        paused_seconds=paused_seconds,
     )

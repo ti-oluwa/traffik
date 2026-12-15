@@ -1,13 +1,14 @@
 """ASGI framework adapters for integration tests."""
 
 import typing
+from collections.abc import Awaitable
 from dataclasses import dataclass
 
 from starlette.middleware import Middleware
 from starlette.types import ASGIApp, Lifespan
 
-HTTPEndpoint = typing.Callable[..., typing.Any | typing.Awaitable[typing.Any]]
-WebSocketEndpoint = typing.Callable[..., typing.Awaitable[None] | None]
+HTTPEndpoint = typing.Callable[..., typing.Union[typing.Any, Awaitable[typing.Any]]]
+WebSocketEndpoint = typing.Callable[..., typing.Optional[Awaitable[None]]]
 
 
 @dataclass(frozen=True)

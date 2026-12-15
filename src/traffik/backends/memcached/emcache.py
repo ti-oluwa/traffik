@@ -8,13 +8,13 @@ import asyncio
 import logging
 import math
 import typing
-import zlib
 from time import monotonic
 from types import TracebackType
 
 import emcache
 from typing_extensions import Self
 
+from traffik._hash import hash_32
 from traffik._locks import _GatedNamedLock, _NamedGateRegistry, get_token
 from traffik.backends.base import ThrottleBackend
 from traffik.backends.memcached._utils import _parse_memcached_url
@@ -34,7 +34,7 @@ from traffik.typing import (
 logger = logging.getLogger(__name__)
 
 
-def _parse_memcached_nodes(
+def parse_memcached_nodes(
     nodes: typing.Sequence[typing.Union[str, tuple[str, int]]],
 ) -> list[emcache.MemcachedHostAddress]:
     """
@@ -75,7 +75,7 @@ def _parse_memcached_nodes(
     return result
 
 
-_EMCACHE_BASE_EXCEPTIONS = (emcache.CommandError, emcache.ClusterNoAvailableNodes)
+EMCACHE_BASE_EXCEPTIONS = (emcache.CommandError, emcache.ClusterNoAvailableNodes)
 
 
 @typing.final
@@ -138,7 +138,7 @@ class _AsyncMemcachedLock:
         self._client = client
         self._ttl = math.ceil(ttl) if ttl is not None else 0
         self._owner: typing.Optional[asyncio.Task[typing.Any]] = None
-        self._token: typing.Optional[str] = None
+        self._token: typing.Optional[bytes] = None
         self._reentry_count: int = 0
         self._reentrant = reentrant
         self._max_spins_before_backoff = max_spins_before_backoff
@@ -182,7 +182,7 @@ class _AsyncMemcachedLock:
 
         # We generate our own fencing token per acquisition attempt.
         # This helps prevent the "stale lock" problem per-process.
-        token = get_token()
+        token = get_token().encode("utf-8")
         start = monotonic()
         attempts = 0
         max_spins = self._max_spins_before_backoff
@@ -192,7 +192,7 @@ class _AsyncMemcachedLock:
             try:
                 await self._client.add(
                     self._name_bytes,
-                    token.encode("utf-8"),
+                    token,
                     exptime=self._ttl,
                     noreply=False,
                 )
@@ -204,7 +204,7 @@ class _AsyncMemcachedLock:
             except emcache.NotStoredStorageCommandError:
                 # Key already exists; lock is held by someone else.
                 pass
-            except _EMCACHE_BASE_EXCEPTIONS as exc:
+            except EMCACHE_BASE_EXCEPTIONS as exc:
                 # Any other Memcached error during lock acquisition.
                 raise LockAcquisitionError(
                     f"Failed to acquire lock '{self._name}'"
@@ -248,16 +248,31 @@ class _AsyncMemcachedLock:
         name_bytes = self._name_bytes
         token = self._token
         try:
-            # Only delete the key if the stored token still matches ours,
-            # preventing accidental release of a lock acquired by another
-            # instance after ours expired.
-            item = await self._client.get(name_bytes)
-            if item is not None and item.value.decode("utf-8") == token:
-                await self._client.delete(name_bytes, noreply=False)
+            # Using `gets()` + `cas()` avoids the race that a plain `get()` then
+            # `delete()` leaves open. If the key expired and someone else
+            # re-acquired it between our read and our delete, a bare delete
+            # would remove their active lock. `cas()` only succeeds if the
+            # key's value has not changed since our `gets()` read (raising
+            # `NotStoredStorageCommandError` otherwise), so a concurrent
+            # re-acquisition is detected. Re-applying our own token via CAS
+            # (rather than deleting directly) also keeps the original TTL as a
+            # safety net if the follow-up delete below fails for some other reason.
+            item = await self._client.gets(name_bytes)
+            if item is not None and item.value == token:
+                try:
+                    assert item.cas is not None
+                    await self._client.cas(
+                        name_bytes, item.value, item.cas, exptime=self._ttl
+                    )
+                except emcache.NotStoredStorageCommandError:
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning("Lock '%s' expired or stolen.\n", self._name)
+                else:
+                    await self._client.delete(name_bytes, noreply=False)
             else:
                 if logger.isEnabledFor(logging.WARNING):
                     logger.warning("Lock '%s' expired or stolen.\n", self._name)
-        except _EMCACHE_BASE_EXCEPTIONS as exc:  # nosec
+        except EMCACHE_BASE_EXCEPTIONS as exc:  # nosec
             # Lock might have expired or been released already.
             raise LockReleaseError(f"Failed to release lock '{self._name}'") from exc
         finally:
@@ -287,9 +302,8 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
     """
     Memcached-based throttle backend.
 
-    Uses `emcache` for high-performance async Memcached operations with
-    native support for multiple Memcached nodes via Rendezvous hashing
-    and an adaptive connection pool.
+    Uses `emcache` for Memcached operations with native support for multiple
+    Memcached nodes via Rendezvous hashing and an adaptive connection pool.
 
     **Note:** Memcached has a key size limit of 250 bytes. Also this backend
     is only supported on Linux and macOS due to `emcache`'s lack of Windows support.
@@ -413,7 +427,7 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
             raise ValueError("`number_of_tracking_shards` must be at least 1")
 
         if nodes is not None:
-            self._host_addresses = _parse_memcached_nodes(nodes)
+            self._host_addresses = parse_memcached_nodes(nodes)
         else:
             if url and (host != "localhost" or port != 11211):
                 raise ValueError("Specify either 'url' or 'host'/'port', not both.")
@@ -423,7 +437,7 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
                 port = parsed["port"]
             self._host_addresses = [emcache.MemcachedHostAddress(host, port)]
 
-        # Keep single-node attributes for backwards-compatible introspection.
+        # Keep single-node attributes for backwards-compatible introspection
         if len(self._host_addresses) == 1:
             self.host: str = self._host_addresses[0].address
             self.port: int = self._host_addresses[0].port
@@ -504,7 +518,7 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
                 if version is None:
                     return False
             return True
-        except _EMCACHE_BASE_EXCEPTIONS:
+        except EMCACHE_BASE_EXCEPTIONS:
             if logger.isEnabledFor(logging.DEBUG):
                 logger.debug(
                     "An exception occured when checking readiness", exc_info=True
@@ -539,7 +553,7 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
         self.set_lock_contention_threshold(2**31)
 
     def _get_tracking_key_for(self, key: str, num_shards: int = 16) -> str:
-        shard = zlib.crc32(key.encode()) % num_shards
+        shard = hash_32(key.encode()) % num_shards
         return f"{self._tracking_key}:{shard}"
 
     def _get_tracking_shard_key(self, shard: int) -> str:
@@ -580,7 +594,7 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
                 pass
 
             await self.connection.append(tracking_key.encode(), entry, noreply=False)
-        except _EMCACHE_BASE_EXCEPTIONS:
+        except EMCACHE_BASE_EXCEPTIONS:
             logger.warning("Failed to track key '%s'.\n", key, exc_info=True)
 
     def _assert_ready(self) -> None:
@@ -624,7 +638,6 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
         :return: Value as string, or None if not found.
         """
         self._assert_ready()
-
         item = await self.connection.get(key.encode())  # type: ignore[union-attr]
         if item is None:
             return None
@@ -641,7 +654,6 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
         :param expire: Optional TTL in seconds.
         """
         self._assert_ready()
-
         exptime = int(expire) if expire is not None else 0
         await self.connection.set(  # type: ignore[union-attr]
             key.encode(),
@@ -660,7 +672,6 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
         :return: True if deleted, False if not found.
         """
         self._assert_ready()
-
         try:
             await self.connection.delete(key.encode(), noreply=False)  # type: ignore[union-attr]
             return True
@@ -695,7 +706,7 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
             except (emcache.NotFoundCommandError, emcache.CommandError):
                 pass
 
-            # Key does not exist; initialise atomically.
+            # Key does not exist so initialise atomically.
             try:
                 await self.connection.add(  # type: ignore[union-attr]
                     encoded_key,
@@ -722,7 +733,7 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
             except (emcache.NotFoundCommandError, emcache.CommandError):
                 pass
 
-            # Key does not exist; initialise to a negative value via set
+            # Key does not exist, initialise to a negative value
             # (Memcached counters can't go negative, so we store as a plain string).
             try:
                 await self.connection.add(  # type: ignore[union-attr]
@@ -771,7 +782,6 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
         :return: True if expiration was set, False if key does not exist.
         """
         self._assert_ready()
-
         try:
             await self.connection.touch(  # type: ignore[union-attr]
                 key.encode(), exptime=seconds
@@ -795,7 +805,6 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
         :return: New value after increment.
         """
         self._assert_ready()
-
         encoded_key = key.encode()
         # Key exists, just increment (preserves existing TTL).
         try:
@@ -860,7 +869,7 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
 
         exptime = expire if expire is not None else 0
 
-        async def _set_one(key: str, value: str) -> None:
+        async def set(key: str, value: str) -> None:
             await self.connection.set(  # type: ignore[union-attr]
                 key.encode(),
                 value.encode(),
@@ -870,9 +879,9 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
             if self.track_keys:
                 await self._track_key(key)
 
-        tasks = [asyncio.create_task(_set_one(k, v)) for k, v in items.items()]
+        tasks = [asyncio.create_task(set(key, value)) for key, value in items.items()]
         try:
-            await asyncio.gather(*tasks)
+            await asyncio.gather(*tasks, return_exceptions=False)
         except Exception:
             # Any exception should cancel any ongoing task.
             for task in tasks:
@@ -917,14 +926,14 @@ class MemcachedBackend(ThrottleBackend[emcache.Client, HTTPConnectionT]):
                 asyncio.create_task(self.connection.delete(key.encode(), noreply=False))  # type: ignore[union-attr]
                 for key in keys
             ]
-            results = await asyncio.gather(*tasks, return_exceptions=True)
-            for key, result in zip(keys, results):
-                if isinstance(result, BaseException) and not isinstance(
-                    result, emcache.NotFoundCommandError
+            errors = await asyncio.gather(*tasks, return_exceptions=True)
+            for key, error in zip(keys, errors):
+                if isinstance(error, BaseException) and not isinstance(
+                    error, emcache.NotFoundCommandError
                 ):
                     raise BackendError(
-                        f"Failed to clear key '{key}': {result!s}"
-                    ) from result
+                        f"Failed to clear key '{key}': {error!s}"
+                    ) from error
 
     async def reset(self) -> None:
         """Reset the backend by clearing all tracked namespace data."""

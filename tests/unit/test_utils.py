@@ -28,7 +28,7 @@ class TestGetRemoteAddress:
     """Tests for get_remote_address utility."""
 
     def test_no_trusted_proxies_ignores_x_forwarded_for(self):
-        """With no trusted_proxies (the default), XFF is never consulted."""
+        """With no `trusted_proxies` (the default), XFF is never consulted."""
         connection = make_connection(
             HTTPConnection,
             headers=[(b"x-forwarded-for", b"172.16.0.1")],
@@ -636,10 +636,10 @@ class TestTimeFunction:
 
 
 class TestTaskTimer:
-    """Tests for TaskTimer context manager."""
+    """Tests for `_TaskTimer` context manager."""
 
     async def test_task_timer_without_timeout(self):
-        """Test TaskTimer with None timeout allows execution."""
+        """Test `_TaskTimer` with None timeout allows execution."""
         loop = asyncio.get_running_loop()
         async with _TaskTimer(timeout=None, loop=loop) as timer:
             # Should complete without timing out
@@ -648,7 +648,7 @@ class TestTaskTimer:
         assert not timer.timed_out()
 
     async def test_task_timer_allows_fast_execution(self):
-        """Test TaskTimer allows execution within timeout."""
+        """Test `_TaskTimer` allows execution within timeout."""
         loop = asyncio.get_running_loop()
         async with _TaskTimer(timeout=0.1, loop=loop) as timer:
             await anyio.sleep(0.01)
@@ -656,14 +656,14 @@ class TestTaskTimer:
         assert not timer.timed_out()
 
     async def test_task_timer_times_out(self):
-        """Test TaskTimer times out on slow execution."""
+        """Test `_TaskTimer` times out on slow execution."""
         loop = asyncio.get_running_loop()
         with pytest.raises(asyncio.TimeoutError):
             async with _TaskTimer(timeout=0.05, loop=loop):
                 await anyio.sleep(0.2)
 
     async def test_task_timer_sets_timed_out_flag(self):
-        """Test TaskTimer sets timed_out flag on timeout."""
+        """Test `_TaskTimer` sets timed_out flag on timeout."""
         loop = asyncio.get_running_loop()
         timer = None
         try:
@@ -674,7 +674,7 @@ class TestTaskTimer:
             assert timer.timed_out()
 
     async def test_task_timer_cancelled_state(self):
-        """Test TaskTimer cancelled() returns True when stopped normally."""
+        """Test `_TaskTimer.cancelled()` returns True when stopped normally."""
         loop = asyncio.get_running_loop()
         async with _TaskTimer(timeout=None, loop=loop) as timer:
             pass
@@ -682,7 +682,7 @@ class TestTaskTimer:
         assert timer.cancelled()
 
     async def test_task_timer_custom_error(self):
-        """Test TaskTimer with custom error."""
+        """Test `_TaskTimer` with custom error."""
         loop = asyncio.get_running_loop()
         custom_error = RuntimeError("Custom timeout error")
         with pytest.raises(RuntimeError, match="Custom timeout error"):
@@ -690,7 +690,7 @@ class TestTaskTimer:
                 await anyio.sleep(0.2)
 
     async def test_task_timer_cannot_restart(self):
-        """Test TaskTimer cannot be restarted after completion."""
+        """Test `_TaskTimer` cannot be restarted after completion."""
         loop = asyncio.get_running_loop()
         timer = _TaskTimer(timeout=None, loop=loop)
         timer.start()
@@ -700,7 +700,7 @@ class TestTaskTimer:
 
 
 class TestAddParameterToSignature:
-    """Tests for _add_parameter_to_signature utility."""
+    """Tests for `_add_parameter_to_signature` utility."""
 
     def test_add_parameter_at_beginning(self):
         """Test adding parameter at beginning of signature."""
@@ -801,7 +801,7 @@ class TestAddParameterToSignature:
 
 @pytest.mark.anyio
 class TestCircuitBreaker:
-    """Tests for CircuitBreaker class."""
+    """Tests for `CircuitBreaker` class."""
 
     async def test_initial_state(self):
         """Test circuit breaker starts in closed state."""
@@ -911,3 +911,23 @@ class TestCircuitBreaker:
         assert "success_count" in info
         assert "opened_at" in info
         assert info["state"] == CircuitState.CLOSED.value
+
+    async def test_only_one_probe_allowed_under_concurrent_access(self):
+        """
+        Many tasks racing `allow_execution()` right as the circuit
+        transitions from OPEN to HALF_OPEN must result in exactly one
+        probe slot being granted. Everyone else must be turned away,
+        not just most of them.
+        """
+        breaker = CircuitBreaker(failure_threshold=1, recovery_timeout=0.05)
+        await breaker.record_failure()  # opens the circuit
+        assert breaker.is_open
+
+        await asyncio.sleep(0.06)  # let `recovery_timeout` elapse
+
+        results = await asyncio.gather(*(breaker.allow_execution() for _ in range(50)))
+        assert results.count(True) == 1, (
+            "exactly one concurrent caller should be granted the probe slot"
+        )
+        assert results.count(False) == 49
+        assert breaker.is_half_open

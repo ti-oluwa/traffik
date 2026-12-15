@@ -126,7 +126,7 @@ def test_parse_days_full() -> None:
     assert rate.expire == 86400000
 
 
-# Rate.parse() with advanced format: <limit>/<period><unit>
+# `Rate.parse()` with advanced format: <limit>/<period><unit>
 def test_parse_with_period_seconds() -> None:
     rate = Rate.parse("2/5s")
     assert rate.limit == 2

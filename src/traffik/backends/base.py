@@ -15,6 +15,7 @@ from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp
 from typing_extensions import Self
 
+from traffik._hash import hash_64_hex
 from traffik._locks import _AsyncLockContext
 from traffik._utils import get_remote_address
 from traffik.config import (
@@ -99,13 +100,7 @@ def get_md5_hex(data: bytes) -> str:
 def _resolve_hex_func() -> typing.Callable[[bytes], str]:
     if get_legacy_md5_keys():
         return get_md5_hex
-    try:
-        from traffik._hashing import fnv_64bit_hash_hex
-
-        return fnv_64bit_hash_hex
-    except ImportError:  # pragma: no cover
-        # This is only hit without the compiled extension
-        return get_md5_hex
+    return hash_64_hex
 
 
 _hex_func: typing.Optional[typing.Callable[[bytes], str]] = None
@@ -113,9 +108,9 @@ _hex_func: typing.Optional[typing.Callable[[bytes], str]] = None
 
 def get_hex(data: bytes) -> str:
     """
-    Returns the hex digest of `data` using FNV-1a 64-bit, or MD5 if
-    `TRAFFIK_LEGACY_MD5_KEYS`/`traffik.config.set_legacy_md5_keys()` forces
-    it, or if the compiled `_hashing` extension isn't available.
+    Returns the hex digest of `data` using XXH3 64-bit (16 characters), or
+    MD5 (32 characters) if `TRAFFIK_LEGACY_MD5_KEYS`/
+    `traffik.config.set_legacy_md5_keys()` forces it.
 
     Resolved once, on first call, and cached.
     """
@@ -451,10 +446,14 @@ class ThrottleBackend(typing.Generic[T, HTTPConnectionT]):
             But this add some overhead of scheduling a local timer and cancelling the task, so it is optional to
             allow for use cases that do not require strict local TTL enforcement.
         :param local_ttl_factor: A factor to apply to the TTL for local enforcement when `enforce_ttl_locally` is True.
-            Should be a value between 0 and 1 (boundary exclusive). This is to ensure the local TTL is slightly more conservative
-            than the server TTL to account for clock skew and network latency. For example, if the TTL is 10 seconds and the
-            factor is 0.8, then the local TTL will be 8 seconds. If the body is still running after 8 seconds, it will be cancelled,
-            even if the server lock has not yet expired.
+            Must be greater than 0 and at most 1. Values below 1 make the local TTL slightly more conservative
+            than the server TTL, to account for clock skew and network latency between the client and a distributed
+            lock server (e.g. Redis). For example, if the TTL is 10 seconds and the factor is 0.8, the local TTL
+            will be 8 seconds. If the body is still running after 8 seconds, it will be cancelled, even if the
+            server lock has not yet expired. A factor of 1 (no reduction) is appropriate when local enforcement
+            is the only TTL mechanism, i.e. the backend's lock has no independent server-side expiry of its own
+            to guard against (as with `InMemoryBackend`/`MultiProcessInMemoryBackend`, whose `get_lock(...)`
+            ignores `ttl` entirely).
         :return: An asynchronous context manager that acquires/releases the lock.
         """
         ttl = ttl if ttl is not None else self.lock_ttl
@@ -466,8 +465,10 @@ class ThrottleBackend(typing.Generic[T, HTTPConnectionT]):
         )
         local_ttl = None
         if enforce_ttl_locally and ttl is not None:
-            if not (0.0 < local_ttl_factor < 1.0):
-                raise ValueError("`local_ttl_factor` must be between 0 and 1 exclusive")
+            if not (0.0 < local_ttl_factor <= 1.0):
+                raise ValueError(
+                    "`local_ttl_factor` must be greater than 0 and at most 1"
+                )
             local_ttl = ttl * local_ttl_factor
 
         # Ensure to use a namespaced lock key so reset on backend clears locks too

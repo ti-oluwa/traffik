@@ -31,7 +31,7 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 requires-python = ">=3.9,<3.15"
-dependencies = ["starlette>=0.14.0", "annotated-types>=0.7.0", "typing_extensions>=4.12.0"]
+dependencies = ["starlette>=0.14.0", "annotated-types>=0.7.0", "typing-extensions>=4.12.0", "xxhash>=3.6.0"]
 
 [project.urls]
 Homepage = "https://github.com/ti-oluwa/traffik"
@@ -69,20 +69,20 @@ explicit = true
 traffik = { workspace = true }
 
 [tool.pytest.ini_options]
-addopts = []
+addopts = ["--strict-markers"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
+    # Applied automatically from the test's directory (see `tests/conftest.py`).
+    "unit: fast, isolated tests (everything under `tests/unit/`).",
+    "integration: tests that exercise several components together (everything under `tests/integration/`).",
+    "backend: tests that test a throttle backend (everything under `tests/**/backends/`).",
+    "strategy: tests that test a throttling strategy (everything under `tests/**/strategies/`).",
+    # Applied explicitly, usually once per module through `pytestmark`.
     "flaky: marks tests that are flaky and reruns them on failure",
-    "slow: marks tests that are slow",
-    "benchmark: marks tests that benchmark performance",
-    "backend: tests that test a throttle backend",
-    "strategy: tests that test a throttling strategy",
     "throttle: tests that test throttling functionality",
     "registry: tests that test throttle registry functionality",
-    "redis: Redis related tests",
-    "memcached: tests that require Memcached access",
     "fastapi: tests that are specific to FastAPI",
     "websocket: tests that involve WebSocket functionality",
     "decorator: tests that test decorator functionality",
@@ -114,7 +114,11 @@ select = [
     "RUF", # flake8-rst-docstrings
     "TID", # flake8-tidy-imports
 ]
-ignore = ["E501", "F403", "RUF001", "RUF002", "RUF003", "RUF052", "B023", "RUF067"]
+ignore = [
+    "E501", "F403", "RUF001", "RUF002", 
+    "RUF003", "RUF052", "B023", "RUF067", 
+    "RUF029", "RUF069"
+]
 
 [tool.ruff.lint.isort]
 known-first-party = ["traffik"]
@@ -149,7 +153,8 @@ test = [
     "pytest-asyncio>=0.24.0",
     "pytest-cov>=5.0.0",
     "pytest-rerunfailures>=16.0.1",
-    "httpx2>=0.28.0",
+    "httpx>=0.28.0; python_version < '3.11'",
+    "httpx2>=2.0.0; python_version >= '3.11'",
     "anyio>=4.0.0",
     "requests>=2.32.4",
 ]
@@ -157,7 +162,8 @@ docs = ["zensical>=0.0.31; python_version >= '3.10'"]
 benchmark = [
     "rich>=15.0.0",
     "pymemcache>=4.0.0",
-    "httpx2>=0.28.1",
+    "httpx>=0.28.0; python_version < '3.11'",
+    "httpx2>=2.0.0; python_version >= '3.11'",
     "fastapi>=0.68.0",
     "slowapi>=0.1.9",
     "requests>=2.32.4",
@@ -168,4 +174,5 @@ benchmark = [
     "httptools>=0.8.0",
     "psutil>=5.9.5",
     "slowapi>=0.1.9",
+    "matplotlib>=3.7",
 ]

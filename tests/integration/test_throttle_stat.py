@@ -19,14 +19,14 @@ from traffik.registry import ThrottleRegistry
 from traffik.strategies.fixed_window import FixedWindowStrategy
 from traffik.throttles import HTTPThrottle, WebSocketThrottle
 
+pytestmark = [pytest.mark.anyio, pytest.mark.throttle]
 
-@pytest.mark.throttle
-@pytest.mark.anyio
+
 class TestHTTPThrottleStat:
     async def test_stat_basic(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """stat() reflects hits_remaining/wait_ms before and after a hit."""
+        """`stat()` reflects `hits_remaining`/`wait_ms` before and after a hit."""
         async with inmemory_backend(close_on_exit=True):
             throttle = HTTPThrottle(
                 f"test-stat-basic-{web_framework.name}",
@@ -68,14 +68,14 @@ class TestHTTPThrottleStat:
                 data = response.json()
 
                 assert data["before"]["hits_remaining"] == 10
-                assert data["before"]["wait_ms"] == 0.0
+                assert data["before"]["wait_ms"] == 0
                 assert data["after"]["hits_remaining"] == 9
-                assert data["after"]["wait_ms"] == 0.0
+                assert data["after"]["wait_ms"] == 0
 
     async def test_stat_with_cost(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """stat() reflects a non-default cost."""
+        """`stat()` reflects a non-default cost."""
         async with inmemory_backend(close_on_exit=True):
             throttle = HTTPThrottle(
                 f"test-stat-cost-{web_framework.name}",
@@ -116,7 +116,7 @@ class TestHTTPThrottleStat:
     async def test_stat_at_limit(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """stat() shows 0 remaining and a positive wait once the limit is hit."""
+        """`stat()` shows 0 remaining and a positive wait once the limit is hit."""
         async with inmemory_backend(close_on_exit=True):
             throttle = HTTPThrottle(
                 f"test-stat-limit-{web_framework.name}",
@@ -164,7 +164,7 @@ class TestHTTPThrottleStat:
     async def test_stat_different_keys(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """stat() is tracked independently per identifier."""
+        """`stat()` is tracked independently per identifier."""
         async with inmemory_backend(close_on_exit=True):
 
             async def custom_identifier(connection: Request) -> str:
@@ -172,7 +172,7 @@ class TestHTTPThrottleStat:
 
             throttle = HTTPThrottle(
                 f"test-stat-keys-{web_framework.name}",
-                rate="5/s",
+                rate="5/min",
                 identifier=custom_identifier,
                 strategy=FixedWindowStrategy(),
                 registry=ThrottleRegistry(),
@@ -211,7 +211,7 @@ class TestHTTPThrottleStat:
     async def test_stat_unlimited_rate(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """stat() reports infinite hits_remaining for an unlimited rate."""
+        """`stat()` reports infinite `hits_remaining` for an unlimited rate."""
         async with inmemory_backend(close_on_exit=True):
             throttle = HTTPThrottle(
                 f"test-stat-unlimited-{web_framework.name}",
@@ -246,7 +246,7 @@ class TestHTTPThrottleStat:
     async def test_stat_without_strategy_support(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """stat() returns None when the configured strategy has no get_stat."""
+        """`stat()` returns None when the configured strategy has no `get_stat`."""
         async with inmemory_backend(close_on_exit=True):
 
             async def simple_strategy(key, rate, backend, cost=1):
@@ -277,7 +277,7 @@ class TestHTTPThrottleStat:
     async def test_stat_fields(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """stat() returns all documented fields with the right types."""
+        """`stat()` returns all documented fields with the right types."""
         async with inmemory_backend(close_on_exit=True):
             throttle = HTTPThrottle(
                 f"test-stat-fields-{web_framework.name}",
@@ -325,21 +325,19 @@ class TestHTTPThrottleStat:
                 )
 
 
-@pytest.mark.throttle
 @pytest.mark.websocket
-@pytest.mark.anyio
 class TestWebSocketThrottleStat:
     async def test_stat_before_and_after_each_message(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """stat() tracks hits_remaining across a WebSocket message loop."""
+        """`stat()` tracks `hits_remaining` across a WebSocket message loop."""
         async with inmemory_backend(close_on_exit=True):
             ws_throttle = WebSocketThrottle(
                 f"test-ws-stat-{web_framework.name}",
                 rate="5/s",
                 identifier=default_client_identifier,
                 strategy=FixedWindowStrategy(),
-                # Raises ConnectionThrottled instead of silently closing, so we
+                # Raises `ConnectionThrottled` instead of silently closing, so we
                 # can report a "throttled" flag back to the client.
                 handle_throttled=connection_throttled,
                 registry=ThrottleRegistry(),

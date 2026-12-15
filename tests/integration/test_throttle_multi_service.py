@@ -16,6 +16,8 @@ from tests.utils import default_client_identifier, make_client
 from traffik.registry import ThrottleRegistry
 from traffik.throttles import HTTPThrottle
 
+pytestmark = [pytest.mark.anyio, pytest.mark.throttle]
+
 
 async def tenant_identifier(connection: HTTPConnection) -> str:
     auth_header = connection.headers.get("authorization", "")
@@ -26,8 +28,6 @@ async def tenant_identifier(connection: HTTPConnection) -> str:
     return "unknown"
 
 
-@pytest.mark.throttle
-@pytest.mark.anyio
 class TestMultiServicePatterns:
     async def test_multi_service_shared_backend(
         self, backends: BackendGen, web_framework: ASGIFramework
@@ -91,7 +91,7 @@ class TestMultiServicePatterns:
     async def test_multi_service_path_isolation(
         self, backends: BackendGen, web_framework: ASGIFramework
     ) -> None:
-        """Same UID but different paths get separate limits -- path is part of the key."""
+        """Same UID but different paths get separate limits as path is part of the key."""
         for backend in backends(persistent=False, namespace="path_isolation_test"):
             async with backend(close_on_exit=True):
                 shared_uid_config = {
@@ -298,7 +298,7 @@ class TestMultiServicePatterns:
             async with backend_a(close_on_exit=True), backend_b(close_on_exit=True):
                 throttle_a = HTTPThrottle(
                     uid="api_limit",  # Same UID, different namespaces
-                    rate="2/s",
+                    rate="2/min",
                     identifier=default_client_identifier,
                     backend=backend_a,
                     registry=ThrottleRegistry(),
@@ -314,7 +314,7 @@ class TestMultiServicePatterns:
 
                 throttle_b = HTTPThrottle(
                     uid="api_limit",  # Same UID, different namespaces
-                    rate="2/s",
+                    rate="2/min",
                     identifier=default_client_identifier,
                     backend=backend_b,
                     registry=ThrottleRegistry(),

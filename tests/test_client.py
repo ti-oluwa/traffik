@@ -1,9 +1,11 @@
 """
-Tests for `tests.test_client.AsyncTestClient` -- the test client the rest of
-the suite uses to talk to ASGI apps. This isn't part of the shipped package,
-but it's load-bearing enough (HTTP + WebSocket + lifespan, shared across most
-of `tests/integration/`) that it deserves its own coverage rather than being
-implicitly verified by whatever integration tests happen to exercise it.
+Tests for `tests.test_client.AsyncTestClient` - the test client the rest of
+the suite uses to talk to ASGI apps.
+
+It isn't part of the shipped package, but it's load-bearing enough
+(HTTP + WebSocket + lifespan, shared across most of `tests/integration/`) that it
+deserves its own coverage rather than being implicitly verified by whatever
+integration tests happen to exercise it.
 """
 
 from contextlib import asynccontextmanager
@@ -17,8 +19,9 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from tests.client import AsyncTestClient, LifespanStartupError
 
+pytestmark = [pytest.mark.anyio, pytest.mark.unit]
 
-@pytest.mark.anyio
+
 class TestHTTP:
     async def test_get(self) -> None:
         async def endpoint(request: Request) -> JSONResponse:
@@ -152,7 +155,6 @@ class TestHTTP:
             assert response.status_code == 500
 
 
-@pytest.mark.anyio
 class TestWebSocket:
     async def test_send_and_receive_json(self) -> None:
         async def ws_endpoint(websocket: WebSocket) -> None:
@@ -226,7 +228,7 @@ class TestWebSocket:
             assert exc_info.value.code == 4003
 
     async def test_multiple_sequential_connections(self) -> None:
-        """A fresh session per connection -- state doesn't leak between them."""
+        """A fresh session per connection - state doesn't leak between them."""
         counts = {"n": 0}
 
         async def ws_endpoint(websocket: WebSocket) -> None:
@@ -260,7 +262,6 @@ class TestWebSocket:
             assert ws.accepted_subprotocol == "chat"
 
 
-@pytest.mark.anyio
 class TestLifespan:
     async def test_startup_and_shutdown_run(self) -> None:
         events = []
@@ -268,8 +269,10 @@ class TestLifespan:
         @asynccontextmanager
         async def lifespan(app):
             events.append("startup")
-            yield
-            events.append("shutdown")
+            try:
+                yield
+            finally:
+                events.append("shutdown")
 
         app = Starlette(routes=[], lifespan=lifespan)
         async with AsyncTestClient(app, base_url="http://test"):
@@ -288,11 +291,6 @@ class TestLifespan:
                 pass  # pragma: no cover
 
     async def test_http_and_websocket_share_lifespan_state(self) -> None:
-        """
-        The whole reason for merging HTTP into this client: a value set up
-        during lifespan startup should be visible to both HTTP and WS handlers,
-        via the shared `app` instance both request paths run against.
-        """
 
         @asynccontextmanager
         async def lifespan(app):

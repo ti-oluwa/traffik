@@ -1,9 +1,5 @@
 """
 Tests for cost functionality in HTTP and WebSocket throttles.
-
-Runs against both FastAPI and Starlette via the `web_framework` fixture. The
-throttle logic under test (`await throttle(connection)`) is identical on both
-stacks -- only route registration differs -- so one test body covers both.
 """
 
 import asyncio
@@ -25,9 +21,9 @@ from traffik.backends.inmemory import InMemoryBackend
 from traffik.registry import ThrottleRegistry
 from traffik.throttles import HTTPThrottle, WebSocketThrottle, is_throttled
 
+pytestmark = [pytest.mark.anyio, pytest.mark.throttle]
 
-@pytest.mark.throttle
-@pytest.mark.anyio
+
 class TestHTTPThrottleCost:
     async def test_default_cost(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
@@ -62,7 +58,7 @@ class TestHTTPThrottleCost:
     async def test_custom_cost(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """cost=2 against a 10/s limit throttles on the 6th request (would be 12)."""
+        """`cost=2` against a 10/s limit throttles on the 6th request (would be 12)."""
         async with inmemory_backend(close_on_exit=True):
             throttle = HTTPThrottle(
                 f"test-custom-cost-{web_framework.name}",
@@ -182,14 +178,12 @@ class TestHTTPThrottleCost:
                 assert response.status_code == 200
 
 
-@pytest.mark.throttle
 @pytest.mark.websocket
-@pytest.mark.anyio
 class TestWebSocketThrottleCost:
     async def test_cost_per_message(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """cost=2 per message against a 10/2s limit throttles on the 6th message."""
+        """`cost=2` per message against a 10/2s limit throttles on the 6th message."""
         async with inmemory_backend(close_on_exit=True):
 
             async def ws_throttled(
@@ -258,6 +252,6 @@ class TestWebSocketThrottleCost:
                     assert response == f"Echo: Message {i}"
                     assert code == 200
 
-                # 6th message would be 12 total -- throttled
+                # 6th message would be 12 total. Hence throttled
                 response, _code = await make_ws_request(6)
                 assert response == "Throttled"

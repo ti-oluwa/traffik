@@ -4,12 +4,18 @@ Tests for core `HTTPThrottle`/`WebSocketThrottle` behavior: initialization, enab
 """
 
 import asyncio
+import sys
 import typing
 from itertools import repeat
 
 import anyio
 import pytest
-from httpx2 import Response
+
+if sys.version_info < (3, 11):
+    from httpx import Response
+else:
+    from httpx2 import Response
+
 from starlette.exceptions import HTTPException
 from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse
@@ -41,10 +47,10 @@ from traffik.throttles import (
     is_throttled,
 )
 
+pytestmark = [pytest.mark.anyio, pytest.mark.throttle]
 
-@pytest.mark.throttle
+
 @requires_throttle_type
-@pytest.mark.anyio
 class TestThrottleBasic:
     async def test_throttle_initialization(
         self,
@@ -56,7 +62,7 @@ class TestThrottleBasic:
                 "test-init-1", rate=Rate(limit=-1), registry=ThrottleRegistry()
             )
 
-        async def _throttle_handler(
+        async def throttled_handler(
             connection: HTTPConnection, wait_ms: float, *args, **kwargs
         ) -> None:
             return
@@ -68,7 +74,7 @@ class TestThrottleBasic:
             throttle = throttle_type(
                 "test-init-2",
                 rate=Rate(limit=2, milliseconds=10, seconds=50, minutes=2, hours=1),
-                handle_throttled=_throttle_handler,
+                handle_throttled=throttled_handler,
                 registry=ThrottleRegistry(),
             )
             time_in_ms = 10 + (50 * 1000) + (2 * 60 * 1000) + (1 * 3600 * 1000)
@@ -162,7 +168,9 @@ class TestThrottleBasic:
             identifier=default_client_identifier,
         )
 
-        async def dynamic_rate(conn, ctx):
+        async def dynamic_rate(
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
+        ):
             return Rate.parse("50/min")
 
         await throttle.update_rate(dynamic_rate)
@@ -195,7 +203,9 @@ class TestThrottleBasic:
             identifier=default_client_identifier,
         )
 
-        async def dynamic_cost(conn, ctx):
+        async def dynamic_cost(
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
+        ):
             return 5
 
         await throttle.update_cost(dynamic_cost)
@@ -229,7 +239,7 @@ class TestThrottleBasic:
             identifier=default_client_identifier,
         )
 
-        async def new_identifier(conn):
+        async def new_identifier(connection: HTTPConnection):
             return "custom-id"
 
         await throttle.update_identifier(new_identifier)
@@ -281,12 +291,10 @@ class TestThrottleBasic:
         assert throttle.backend is new_backend
 
 
-@pytest.mark.throttle
-@pytest.mark.anyio
 class TestConnectionIdentifierContext:
     """
     Tests for `ConnectionIdentifier` supporting both the legacy `(connection)`
-    form and the new context-aware `(connection, context: dict[str, typing.Any] | None)` form.
+    form and the new context-aware `(connection, context: typing.Optional[dict[str, typing.Any]])` form.
     """
 
     async def test_legacy_one_arg_identifier_still_works(
@@ -328,7 +336,7 @@ class TestConnectionIdentifierContext:
         received_contexts = []
 
         async def context_identifier(
-            connection: HTTPConnection, context: dict[str, typing.Any] | None
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
         ) -> str:
             received_contexts.append(dict(context) if context else context)
             tenant = context.get("tenant") if context else None
@@ -384,13 +392,13 @@ class TestConnectionIdentifierContext:
         seen: dict = {}
 
         async def context_identifier(
-            connection: HTTPConnection, context: dict[str, typing.Any] | None
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
         ) -> str:
             seen.update(context or {})
             return "x"
 
         async def rate_func(
-            connection: HTTPConnection, context: dict[str, typing.Any] | None
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
         ) -> Rate:
             seen["rate_saw_scope"] = context.get("scope") if context else None
             return Rate.parse("10/min")
@@ -423,18 +431,18 @@ class TestConnectionIdentifierContext:
     async def test_identifier_dispatch_selects_correct_signature(
         self, inmemory_backend: InMemoryBackend
     ) -> None:
-        """The init-time flag correctly gates which call shape is used."""
+        """The initialization-time flag correctly gates which call shape is used."""
         one_arg_calls = []
-        two_arg_calls = []
+        two_args_calls = []
 
         async def one_arg(connection: HTTPConnection) -> str:
             one_arg_calls.append(connection)
             return "one"
 
-        async def two_arg(
-            connection: HTTPConnection, context: dict[str, typing.Any] | None
+        async def two_args(
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
         ) -> str:
-            two_arg_calls.append((connection, context))
+            two_args_calls.append((connection, context))
             return "two"
 
         scope = {
@@ -446,7 +454,7 @@ class TestConnectionIdentifierContext:
         }
         request = Request(scope)
 
-        t1 = HTTPThrottle(
+        throttle_1 = HTTPThrottle(
             uid="dispatch-one",
             rate="10/min",
             backend=inmemory_backend,
@@ -454,20 +462,20 @@ class TestConnectionIdentifierContext:
             cache_ids=False,
             registry=ThrottleRegistry(),
         )
-        await t1.get_connection_id(request, inmemory_backend, {"x": 1})
+        await throttle_1.get_connection_id(request, inmemory_backend, {"x": 1})
         assert len(one_arg_calls) == 1
-        assert len(two_arg_calls) == 0
+        assert len(two_args_calls) == 0
 
-        t2 = HTTPThrottle(
+        throttle_2 = HTTPThrottle(
             uid="dispatch-two",
             rate="10/min",
             backend=inmemory_backend,
-            identifier=two_arg,
+            identifier=two_args,
             cache_ids=False,
             registry=ThrottleRegistry(),
         )
-        await t2.get_connection_id(request, inmemory_backend, {"x": 1})
-        assert len(two_arg_calls) == 1
+        await throttle_2.get_connection_id(request, inmemory_backend, {"x": 1})
+        assert len(two_args_calls) == 1
 
     async def test_signature_detection_happens_at_init_not_per_request(
         self, inmemory_backend: InMemoryBackend, monkeypatch: pytest.MonkeyPatch
@@ -479,7 +487,7 @@ class TestConnectionIdentifierContext:
         import inspect
 
         async def context_identifier(
-            connection: HTTPConnection, context: dict[str, typing.Any] | None
+            connection: HTTPConnection, context: typing.Optional[dict[str, typing.Any]]
         ) -> str:
             return "x"
 
@@ -520,8 +528,6 @@ class TestConnectionIdentifierContext:
         )
 
 
-@pytest.mark.throttle
-@pytest.mark.anyio
 async def test_disabled_http_throttle_skips_hit() -> None:
     """A disabled throttle passes all requests through, even past the rate limit.
 
@@ -535,7 +541,7 @@ async def test_disabled_http_throttle_skips_hit() -> None:
     )
     await throttle.disable()
 
-    req = Request(
+    request = Request(
         scope={
             "type": "http",
             "method": "GET",
@@ -545,19 +551,17 @@ async def test_disabled_http_throttle_skips_hit() -> None:
         }
     )
     for _ in range(5):
-        result = await throttle.hit(req)
-        assert result is req
+        result = await throttle.hit(request)
+        assert result is request
 
 
-@pytest.mark.throttle
-@pytest.mark.anyio
 class TestHTTPThrottle:
     async def test_http_throttle_skip_handler_marks_wait_without_handler(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
         calls = 0
 
-        async def _throttled_handler(
+        async def throttled_handler(
             connection: HTTPConnection, wait_ms: float, *args, **kwargs
         ) -> None:
             nonlocal calls
@@ -567,7 +571,7 @@ class TestHTTPThrottle:
             uid="http-skip-handler-basic",
             rate="1/s",
             identifier=default_client_identifier,
-            handle_throttled=_throttled_handler,
+            handle_throttled=throttled_handler,
             skip_handler=True,
             registry=ThrottleRegistry(),
         )
@@ -594,7 +598,7 @@ class TestHTTPThrottle:
     ) -> None:
         calls = 0
 
-        async def _throttled_handler(
+        async def throttled_handler(
             connection: HTTPConnection, wait_ms: float, *args, **kwargs
         ) -> None:
             nonlocal calls
@@ -604,7 +608,7 @@ class TestHTTPThrottle:
             uid="http-skip-handler-hit-override",
             rate="1/s",
             identifier=default_client_identifier,
-            handle_throttled=_throttled_handler,
+            handle_throttled=throttled_handler,
             registry=ThrottleRegistry(),
         )
 
@@ -670,7 +674,7 @@ class TestHTTPThrottle:
     ) -> None:
         throttle = HTTPThrottle(
             f"test-throttle-app-lifespan-{web_framework.name}",
-            rate="2/s",
+            rate="2/min",
             identifier=default_client_identifier,
             registry=ThrottleRegistry(),
         )
@@ -756,9 +760,7 @@ class TestHTTPThrottle:
                     assert status_codes.count(429) == 2
 
 
-@pytest.mark.throttle
 @pytest.mark.websocket
-@pytest.mark.anyio
 class TestWebSocketThrottle:
     async def test_websocket_throttle_skip_handler_marks_wait_without_handler(
         self,
@@ -767,7 +769,7 @@ class TestWebSocketThrottle:
     ) -> None:
         calls = 0
 
-        async def _throttled_handler(
+        async def throttled_handler(
             connection: HTTPConnection, wait_ms: float, *args, **kwargs
         ) -> None:
             nonlocal calls
@@ -777,7 +779,7 @@ class TestWebSocketThrottle:
             uid="ws-skip-handler-basic",
             rate="1/s",
             identifier=default_client_identifier,
-            handle_throttled=_throttled_handler,
+            handle_throttled=throttled_handler,
             skip_handler=True,
             registry=ThrottleRegistry(),
         )
@@ -812,7 +814,7 @@ class TestWebSocketThrottle:
     ) -> None:
         calls = 0
 
-        async def _throttled_handler(
+        async def throttled_handler(
             connection: HTTPConnection, wait_ms: float, *args, **kwargs
         ) -> None:
             nonlocal calls
@@ -822,7 +824,7 @@ class TestWebSocketThrottle:
             uid="ws-skip-handler-hit-override",
             rate="1/s",
             identifier=default_client_identifier,
-            handle_throttled=_throttled_handler,
+            handle_throttled=throttled_handler,
             registry=ThrottleRegistry(),
         )
 
@@ -912,7 +914,7 @@ class TestWebSocketThrottle:
                     make_client(app, base_url=base_url, loop=running_loop) as client,
                     client.websocket_connect(url="/ws/") as ws,
                 ):
-                    # Connecting already counts as a request -- reset for a clean budget.
+                    # Connecting already counts as a request so we reset for a clean budget.
                     await backend.reset()
                     await backend.initialize()
 
@@ -1042,7 +1044,7 @@ class TestWebSocketThrottle:
             async with backend(close_on_exit=True):
                 throttle = WebSocketThrottle(
                     f"ws-throttle-concurrent-{web_framework.name}",
-                    rate="3/1050ms",
+                    rate="3/min",
                     strategy=strategies.TokenBucketStrategy(),
                     registry=ThrottleRegistry(),
                 )

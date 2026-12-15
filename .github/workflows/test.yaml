@@ -14,7 +14,7 @@ jobs:
   # Linux testing with Redis support
   test-linux:
     name: Test Python ${{ matrix.python-version }} on Linux
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     
     strategy:
       fail-fast: false
@@ -141,7 +141,7 @@ jobs:
   # Test installation from built package
   test-install:
     name: Test Package Installation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [test-linux]
     
     steps:
@@ -178,7 +178,7 @@ jobs:
   # Test with minimal dependencies
   test-minimal:
     name: Test Minimal Dependencies
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     
     steps:
       - name: Checkout code
@@ -203,4 +203,4 @@ jobs:
           SKIP_REDIS_TESTS: true
           SKIP_MEMCACHED_TESTS: true
         run: |
-          uv run pytest tests/ -m "not (slow or concurrent)" --strict-markers -v --tb=short -x
+          uv run pytest tests/ -m "not concurrent" -v --tb=short -x

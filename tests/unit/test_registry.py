@@ -12,6 +12,8 @@ from traffik.exceptions import ConfigurationError
 from traffik.registry import Bypass, Rule, ThrottleRegistry, prep_rules
 from traffik.throttles import Throttle
 
+pytestmark = [pytest.mark.anyio, pytest.mark.registry]
+
 RULE_TYPES = [Rule, Bypass]
 
 
@@ -61,19 +63,18 @@ class TestThrottleRuleBasic:
     def test_predicate_context_detection(
         self, rule_type: type[Rule[HTTPConnection]]
     ) -> None:
-        async def predicate_no_ctx(connection):
+        async def predicate_without_context(connection):
             return True
 
-        async def predicate_with_ctx(connection, ctx):
+        async def predicate_with_context(connection, context):
             return True
 
-        rule1 = rule_type(predicate=predicate_no_ctx)
+        rule1 = rule_type(predicate=predicate_without_context)
         assert rule1._predicate_takes_context is False
 
-        rule2 = rule_type(predicate=predicate_with_ctx)
+        rule2 = rule_type(predicate=predicate_with_context)
         assert rule2._predicate_takes_context is True
 
-    # TestThrottleRuleImmutability:
     def test_cannot_reassign_path(self, rule_type: type[Rule[HTTPConnection]]) -> None:
         rule = rule_type(path="/api/")
         with pytest.raises(AttributeError, match="immutable"):
@@ -128,7 +129,6 @@ class TestThrottleRuleBasic:
         assert len({r1, r2}) == 2
 
 
-@pytest.mark.anyio
 class TestBaseThrottleRuleCheck:
     async def test_no_constraints_matches_everything(self) -> None:
         rule = Rule()
@@ -211,8 +211,8 @@ class TestBaseThrottleRuleCheck:
         assert await rule.check(regular_connection) is False
 
     async def test_predicate_with_context(self) -> None:
-        async def check_tier(connection, ctx):
-            return ctx and ctx.get("tier") == "premium"
+        async def check_tier(connection, context):
+            return context and context.get("tier") == "premium"
 
         rule = Rule(predicate=check_tier)
         connection = make_connection(HTTPConnection)
@@ -259,7 +259,6 @@ class TestBaseThrottleRuleCheck:
         assert await rule.check(connection) is True
 
 
-@pytest.mark.anyio
 class TestBypassThrottleRuleCheck:
     """Bypass inverts check: returns False when conditions match (bypass)."""
 
@@ -333,10 +332,10 @@ class TestBypassThrottleRuleCheck:
         assert await rule.check(external) is True
 
     async def test_predicate_with_context(self) -> None:
-        async def check_ctx(connection, ctx):
-            return ctx and ctx.get("bypass") is True
+        async def check_context(connection, context):
+            return context and context.get("bypass") is True
 
-        rule = Bypass(predicate=check_ctx)
+        rule = Bypass(predicate=check_context)
         connection = make_connection(HTTPConnection)
         assert await rule.check(connection, context={"bypass": True}) is False
         assert await rule.check(connection, context={"bypass": False}) is True
@@ -525,7 +524,7 @@ class TestThrottleRegistryBasic:
         assert len(registry.get_rules("foo")) == 1
 
 
-def _make_throttle(
+def make_throttle(
     uid: str,
     throttle_type: type[ThrottleT],
     registry: ThrottleRegistry,
@@ -539,12 +538,11 @@ def _make_throttle(
     )
 
 
-@pytest.mark.anyio
 class TestThrottleRegistryGetThrottle:
     @requires_throttle_type
     async def test_returns_instance(self, throttle_type: type[Throttle]) -> None:
         registry = ThrottleRegistry()
-        throttle = _make_throttle("t1", throttle_type, registry)
+        throttle = make_throttle("t1", throttle_type, registry)
         assert registry.get_throttle("t1") is throttle
 
     async def test_returns_none_for_unknown_uid(self) -> None:
@@ -554,20 +552,19 @@ class TestThrottleRegistryGetThrottle:
     @requires_throttle_type
     async def test_returns_none_after_gc(self, throttle_type: type[Throttle]) -> None:
         registry = ThrottleRegistry()
-        _make_throttle("t-gc", throttle_type, registry)
+        make_throttle("t-gc", throttle_type, registry)
         # The throttle is not held by a local variable; collect it.
         gc.collect()
         assert registry.get_throttle("t-gc") is None
 
 
 @requires_throttle_type
-@pytest.mark.anyio
 class TestThrottleRegistryDisableEnable:
     async def test_disable_returns_true_when_found(
         self, throttle_type: type[Throttle]
     ) -> None:
         registry = ThrottleRegistry()
-        throttle = _make_throttle("t1", throttle_type, registry)
+        throttle = make_throttle("t1", throttle_type, registry)
         result = await registry.disable("t1")
         assert result is True
         del throttle
@@ -583,7 +580,7 @@ class TestThrottleRegistryDisableEnable:
         self, throttle_type: type[Throttle]
     ) -> None:
         registry = ThrottleRegistry()
-        throttle = _make_throttle("t1", throttle_type, registry)
+        throttle = make_throttle("t1", throttle_type, registry)
         await registry.disable("t1")
         assert throttle.is_disabled is True
 
@@ -591,7 +588,7 @@ class TestThrottleRegistryDisableEnable:
         self, throttle_type: type[Throttle]
     ) -> None:
         registry = ThrottleRegistry()
-        throttle = _make_throttle("t1", throttle_type, registry)
+        throttle = make_throttle("t1", throttle_type, registry)
         await registry.disable("t1")
         result = await registry.enable("t1")
         assert result is True
@@ -608,8 +605,8 @@ class TestThrottleRegistryDisableEnable:
         self, throttle_type: type[Throttle]
     ) -> None:
         registry = ThrottleRegistry()
-        t1 = _make_throttle("ta", throttle_type, registry)
-        t2 = _make_throttle("tb", throttle_type, registry)
+        t1 = make_throttle("ta", throttle_type, registry)
+        t2 = make_throttle("tb", throttle_type, registry)
         await registry.disable_all()
         assert t1.is_disabled is True
         assert t2.is_disabled is True
@@ -618,8 +615,8 @@ class TestThrottleRegistryDisableEnable:
         self, throttle_type: type[Throttle]
     ) -> None:
         registry = ThrottleRegistry()
-        t1 = _make_throttle("ta", throttle_type, registry)
-        t2 = _make_throttle("tb", throttle_type, registry)
+        t1 = make_throttle("ta", throttle_type, registry)
+        t2 = make_throttle("tb", throttle_type, registry)
         await registry.disable_all()
         await registry.enable_all()
         assert t1.is_disabled is False
@@ -630,8 +627,8 @@ class TestThrottleRegistryDisableEnable:
     ) -> None:
         """disable_all() must not raise when a throttle has been GC'd."""
         registry = ThrottleRegistry()
-        alive = _make_throttle("alive", throttle_type, registry)
-        _make_throttle("dead", throttle_type, registry)
+        alive = make_throttle("alive", throttle_type, registry)
+        make_throttle("dead", throttle_type, registry)
         gc.collect()
         # Should not raise even though 'dead' is gone
         await registry.disable_all()
@@ -641,6 +638,6 @@ class TestThrottleRegistryDisableEnable:
         self, throttle_type: type[Throttle]
     ) -> None:
         registry = ThrottleRegistry()
-        _make_throttle("t1", throttle_type, registry)
+        make_throttle("t1", throttle_type, registry)
         registry.clear()
         assert registry.get_throttle("t1") is None

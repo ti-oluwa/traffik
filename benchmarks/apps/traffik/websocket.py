@@ -1,7 +1,5 @@
 """
-WebSocket benchmark target: a single throttled `/ws` endpoint that echoes
-each received JSON message, or replies `{"type": "rate_limit"}` once
-throttled.
+Traffik WebSocket benchmark targets.
 
     BENCH_RATE=100/60s uvicorn benchmarks.apps.traffik.websocket:app --port 8000
 """
@@ -35,11 +33,11 @@ async def websocket_endpoint(websocket: WebSocket):
         while True:
             data = await websocket.receive_json()
             await throttle(websocket)
-
             if is_throttled(websocket):
-                await websocket.send_json({"type": "rate_limit"})
-            else:
-                await websocket.send_json({"echo": data, "status": "ok"})
+                # Default throttled handler has already sent the client a `rate_limit` frame.
+                continue
+
+            await websocket.send_json({"echo": data, "status": "ok"})
     except WebSocketDisconnect:
         pass
 

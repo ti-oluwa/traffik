@@ -5,6 +5,8 @@ import asyncio
 import pytest
 from starlette.requests import HTTPConnection
 
+from tests.conftest import BackendGen
+from tests.utils import flaky
 from traffik.backends.inmemory import InMemoryBackend
 from traffik.rates import Rate
 from traffik.strategies.fixed_window import FixedWindowStrategy
@@ -13,9 +15,9 @@ from traffik.strategies.sliding_window import SlidingWindowLogStrategy
 from traffik.strategies.token_bucket import TokenBucketStrategy
 from traffik.throttles import ThrottleStrategy
 
+pytestmark = pytest.mark.anyio
 
-@pytest.mark.anyio
-@pytest.mark.strategy
+
 class TestRateEdgeCases:
     """Tests for edge cases in rate definitions."""
 
@@ -28,7 +30,7 @@ class TestRateEdgeCases:
 
         # First request succeeds
         wait = await strategy(key, rate, backend)
-        assert wait == 0.0, "First request should succeed"
+        assert wait == 0, "First request should succeed"
 
         # Second request throttled
         wait = await strategy(key, rate, backend)
@@ -44,7 +46,7 @@ class TestRateEdgeCases:
         # Should handle large limits
         for i in range(100):
             wait = await strategy(key, rate, backend)
-            assert wait == 0.0, f"Request {i + 1} should succeed with large limit"
+            assert wait == 0, f"Request {i + 1} should succeed with large limit"
 
     async def test_very_short_time_window(
         self, backend: InMemoryBackend, strategy: ThrottleStrategy[HTTPConnection]
@@ -56,13 +58,13 @@ class TestRateEdgeCases:
         # Should handle short windows
         for i in range(5):
             wait = await strategy(key, rate, backend)
-            assert wait == 0.0, f"Request {i + 1} should succeed"
+            assert wait == 0, f"Request {i + 1} should succeed"
 
         wait = await strategy(key, rate, backend)
         assert wait > 0, "Should throttle after limit"
         assert wait <= 50, "Wait should be within window duration"
 
-    @pytest.mark.flaky(reruns=3, reruns_delay=2)
+    @flaky
     async def test_very_long_time_window(
         self, backend: InMemoryBackend, strategy: ThrottleStrategy[HTTPConnection]
     ):
@@ -73,7 +75,7 @@ class TestRateEdgeCases:
         # Should handle long windows
         for i in range(100):
             wait = await strategy(key, rate, backend)
-            assert wait == 0.0, f"Request {i + 1} should succeed"
+            assert wait == 0, f"Request {i + 1} should succeed"
 
         wait = await strategy(key, rate, backend)
         assert wait > 0, "Should throttle after limit"
@@ -87,7 +89,7 @@ class TestRateEdgeCases:
 
         # First request succeeds
         wait = await strategy(key, rate, backend)
-        assert wait == 0.0, "First request should succeed"
+        assert wait == 0, "First request should succeed"
 
         # Second request throttled for 2 seconds
         wait = await strategy(key, rate, backend)
@@ -98,11 +100,9 @@ class TestRateEdgeCases:
 
         # Should be allowed again
         wait = await strategy(key, rate, backend)
-        assert round(wait / 1000) == 0.0, "Should be allowed after 2 seconds"
+        assert round(wait / 1000) == 0, "Should be allowed after 2 seconds"
 
 
-@pytest.mark.anyio
-@pytest.mark.strategy
 class TestKeyEdgeCases:
     """Tests for edge cases with throttling keys."""
 
@@ -115,7 +115,7 @@ class TestKeyEdgeCases:
 
         # Should handle empty key
         wait = await strategy(key, rate, backend)
-        assert wait == 0.0, "Should handle empty key"
+        assert wait == 0, "Should handle empty key"
 
     async def test_very_long_key(
         self, backend: InMemoryBackend, strategy: ThrottleStrategy[HTTPConnection]
@@ -126,7 +126,7 @@ class TestKeyEdgeCases:
 
         # Should handle long keys
         wait = await strategy(key, rate, backend)
-        assert wait == 0.0, "Should handle long key"
+        assert wait == 0, "Should handle long key"
 
     async def test_special_characters_in_key(
         self, backend: InMemoryBackend, strategy: ThrottleStrategy[HTTPConnection]
@@ -146,7 +146,7 @@ class TestKeyEdgeCases:
 
         for key in special_keys:
             wait = await strategy(key, rate, backend)
-            assert wait == 0.0, f"Should handle key: {key}"
+            assert wait == 0, f"Should handle key: {key}"
 
     async def test_numeric_key(
         self, backend: InMemoryBackend, strategy: ThrottleStrategy[HTTPConnection]
@@ -157,12 +157,10 @@ class TestKeyEdgeCases:
 
         # Should handle numeric keys
         wait = await strategy(key, rate, backend)
-        assert wait == 0.0, "Should handle numeric key"
+        assert wait == 0, "Should handle numeric key"
 
 
-@pytest.mark.anyio
-@pytest.mark.strategy
-@pytest.mark.flaky(reruns=3, reruns_delay=2)
+@flaky
 class TestConcurrencyEdgeCases:
     """Tests for concurrency edge cases."""
 
@@ -179,7 +177,7 @@ class TestConcurrencyEdgeCases:
         )
 
         # Exactly 100 should succeed
-        allowed = sum(1 for wait in results if wait == 0.0)
+        allowed = sum(1 for wait in results if wait == 0)
         assert allowed == 100, f"Expected 100 allowed, got {allowed}"
 
         # Next request should be throttled
@@ -204,7 +202,7 @@ class TestConcurrencyEdgeCases:
         )
 
         # One should succeed, one should fail
-        allowed = sum(1 for wait in results if wait == 0.0)
+        allowed = sum(1 for wait in results if wait == 0)
         throttled = sum(1 for wait in results if wait > 0)
 
         assert allowed == 1, "Exactly one request should succeed"
@@ -225,12 +223,10 @@ class TestConcurrencyEdgeCases:
         results = await asyncio.gather(*tasks)
 
         # All should succeed (different keys)
-        allowed = sum(1 for wait in results if wait == 0.0)
+        allowed = sum(1 for wait in results if wait == 0)
         assert allowed == 50, f"All 50 requests should succeed, got {allowed}"
 
 
-@pytest.mark.anyio
-@pytest.mark.strategy
 class TestTimingEdgeCases:
     """Tests for timing-related edge cases."""
 
@@ -244,7 +240,7 @@ class TestTimingEdgeCases:
         # Make 10 requests rapidly
         for i in range(10):
             wait = await strategy(key, rate, backend)
-            assert wait == 0.0, f"Request {i + 1} should succeed"
+            assert wait == 0, f"Request {i + 1} should succeed"
 
         # 11th should be throttled
         wait = await strategy(key, rate, backend)
@@ -260,7 +256,7 @@ class TestTimingEdgeCases:
             # Make requests in each window
             for i in range(3):
                 wait = await strategy(key, rate, backend)
-                assert round(wait / 1000) == 0.0, (
+                assert round(wait / 1000) == 0, (
                     f"Window {window} request {i + 1} should succeed"
                 )
 
@@ -268,8 +264,6 @@ class TestTimingEdgeCases:
             await asyncio.sleep(0.05)
 
 
-@pytest.mark.anyio
-@pytest.mark.strategy
 class TestStrategyStateEdgeCases:
     """Tests for strategy state management edge cases."""
 
@@ -289,7 +283,46 @@ class TestStrategyStateEdgeCases:
 
         # Should recover gracefully
         wait = await strategy(key, rate, backend)
-        assert wait == 0.0, "Should recover from corrupted state"
+        assert wait == 0, "Should recover from corrupted state"
+
+    async def _assert_fresh_start_after_eviction(
+        self, backends: BackendGen, strategy: ThrottleStrategy[HTTPConnection]
+    ):
+        """
+        Redis under `maxmemory` and Memcached under memory pressure evict keys
+        the library had no say in, which it can't tell apart from a TTL
+        expiring early. Vanished state must mean "no history": a fresh window
+        or bucket, with no error and no stale deficit, on every backend.
+        """
+        rate = Rate.parse("5/s")
+        key = "user:evicted"
+
+        for backend in backends(namespace="state_eviction"):
+            async with backend(persistent=False, close_on_exit=True):
+                for _ in range(3):
+                    await strategy(key, rate, backend)
+
+                await backend.reset()  # Every key gone, as total eviction would
+
+                wait = await strategy(key, rate, backend)
+                assert wait == 0, (
+                    f"{type(strategy).__name__} on {type(backend).__name__} "
+                    f"should start fresh after eviction, got wait={wait}ms"
+                )
+
+    async def test_strategy_with_evicted_state(
+        self, backends: BackendGen, strategy: ThrottleStrategy[HTTPConnection]
+    ):
+        """Test built-in strategy recovery from evicted state."""
+        await self._assert_fresh_start_after_eviction(backends, strategy)
+
+    async def test_custom_strategy_with_evicted_state(
+        self,
+        backends: BackendGen,
+        custom_strategy: ThrottleStrategy[HTTPConnection],
+    ):
+        """Test custom strategy recovery from evicted state."""
+        await self._assert_fresh_start_after_eviction(backends, custom_strategy)
 
     async def test_multiple_strategies_same_key(self, backend: InMemoryBackend):
         """Test different strategies operating on the same key namespace."""
@@ -305,7 +338,7 @@ class TestStrategyStateEdgeCases:
         for strategy in [fixed, sliding, token, leaky]:
             for i in range(5):
                 wait = await strategy(key, rate, backend)
-                assert wait == 0.0, (
+                assert wait == 0, (
                     f"{strategy.__class__.__name__} request {i + 1} should succeed"
                 )
 
@@ -319,11 +352,9 @@ class TestStrategyStateEdgeCases:
 
         # Normal operation
         wait = await strategy(key, rate, backend)
-        assert wait == 0.0, "Should succeed with connected backend"
+        assert wait == 0, "Should succeed with connected backend"
 
 
-@pytest.mark.anyio
-@pytest.mark.strategy
 class TestWaitTimeCalculations:
     """Tests for wait time calculation edge cases."""
 
@@ -359,7 +390,7 @@ class TestWaitTimeCalculations:
         wait = await strategy(key, rate, backend)
         assert 0 < wait <= 1500, f"Wait time {wait}ms out of reasonable bounds"
 
-    @pytest.mark.flaky(reruns=3, reruns_delay=2)
+    @flaky
     async def test_wait_ms_decreases_over_time(
         self, backend: InMemoryBackend, strategy: ThrottleStrategy[HTTPConnection]
     ):

@@ -1,13 +1,7 @@
 """
 Tests for header resolution and injection on HTTP throttles.
 
-Runs against both FastAPI and Starlette via the `web_framework` fixture -- see
-`tests/integration/_apps.py` for why this is safe: `await throttle(connection)`
-and `await throttle.get_headers(connection)` behave identically on both stacks.
-
-`backend=` is passed to each throttle explicitly rather than relying on the
-app-lifespan/contextvar fallback, so these tests don't depend on the ASGI
-transport running lifespan startup/shutdown.
+Runs against both FastAPI and Starlette via the `web_framework` fixture.
 """
 
 import pytest
@@ -21,9 +15,9 @@ from traffik.headers import Header
 from traffik.registry import ThrottleRegistry
 from traffik.throttles import HTTPThrottle
 
+pytestmark = [pytest.mark.anyio, pytest.mark.throttle]
 
-@pytest.mark.throttle
-@pytest.mark.anyio
+
 class TestHTTPThrottleHeaders:
     async def test_static_string_headers(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
@@ -57,7 +51,7 @@ class TestHTTPThrottleHeaders:
     async def test_dynamic_rate_limit_headers(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """Default Header.LIMIT / REMAINING resolve from strategy stat."""
+        """Default `Header.LIMIT` / `REMAINING` resolve from strategy stat."""
         throttle = HTTPThrottle(
             uid=f"dynamic-headers-{web_framework.name}",
             rate="5/s",
@@ -93,7 +87,7 @@ class TestHTTPThrottleHeaders:
     async def test_remaining_decrements_across_hits(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """X-RateLimit-Remaining should decrement with each hit."""
+        """`"X-RateLimit-Remaining"` should decrement with each hit."""
         throttle = HTTPThrottle(
             uid=f"decrement-headers-{web_framework.name}",
             rate="5/s",
@@ -127,7 +121,7 @@ class TestHTTPThrottleHeaders:
     async def test_headers_only_on_throttled(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """Header.when='throttled' fires once hits_remaining hits 0, not before."""
+        """`Header.when='throttled'` fires once `hits_remaining` hits 0, not before."""
         throttle = HTTPThrottle(
             uid=f"throttled-headers-{web_framework.name}",
             rate="2/s",
@@ -201,7 +195,7 @@ class TestHTTPThrottleHeaders:
     async def test_override_headers_in_get_headers(
         self, inmemory_backend: InMemoryBackend, web_framework: ASGIFramework
     ) -> None:
-        """Override headers passed to get_headers() take precedence."""
+        """Override headers passed to `get_headers()` take precedence."""
         throttle = HTTPThrottle(
             uid=f"override-headers-{web_framework.name}",
             rate="5/s",

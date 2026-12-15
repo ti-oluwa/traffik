@@ -60,7 +60,7 @@ jobs:
   build-sdist:
     name: Build source distribution
     needs: [quality-gate, test-gate]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
@@ -86,7 +86,7 @@ jobs:
   build:
     name: Collect Build Artifacts
     needs: [build-wheels, build-sdist]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
@@ -170,12 +170,15 @@ jobs:
   # Publish to TestPyPI for testing
   publish-testpypi:
     name: Publish to TestPyPI
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: build
     if: >
       github.event_name == 'workflow_dispatch' || 
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
       github.event_name == 'release'
+    
+    permissions:
+      id-token: write
     
     environment:
       name: testpypi
@@ -234,8 +237,6 @@ jobs:
         run: |
           uv publish --index testpypi
           echo "published=true" >> "$GITHUB_OUTPUT"
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.TEST_PYPI_API_TOKEN }}
 
       - name: Mark as skipped
         if: steps.version-check.outputs.exists == 'true'
@@ -246,7 +247,7 @@ jobs:
   # Verify TestPyPI installation
   verify-testpypi:
     name: Verify TestPyPI Installation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: publish-testpypi
     if: needs.publish-testpypi.result == 'success' && needs.publish-testpypi.outputs.published == 'true'
     continue-on-error: true
@@ -296,7 +297,7 @@ jobs:
   # Publish to PyPI (production)
   publish-pypi:
     name: Publish to PyPI
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [build, publish-testpypi]
     if: >
       (github.event_name == 'workflow_dispatch' || 
@@ -307,6 +308,9 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       (needs.publish-testpypi.result == 'success' || needs.publish-testpypi.outputs.exists == 'true')
+    
+    permissions:
+      id-token: write
     
     environment:
       name: pypi
@@ -372,14 +376,12 @@ jobs:
       - name: Publish to PyPI
         if: steps.version-check.outputs.exists == 'false'
         run: uv publish
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
 
 
   # Post-publish verification
   verify-pypi:
     name: Verify PyPI Installation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: publish-pypi
     if: success()
     
